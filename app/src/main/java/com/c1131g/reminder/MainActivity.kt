@@ -1,6 +1,14 @@
 package com.c1131g.reminder
 
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +47,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import androidx.core.content.ContextCompat
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
@@ -48,6 +57,9 @@ import io.github.jan.supabase.createSupabaseClient
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        requestExactAlarmAccessIfNeeded()
+    }
     private val supabase: SupabaseClient? by lazy {
         if (BuildConfig.SUPABASE_URL.isBlank() || BuildConfig.SUPABASE_PUBLISHABLE_KEY.isBlank()) {
             null
@@ -74,7 +86,7 @@ class MainActivity : ComponentActivity() {
                         supabase == null -> SetupNeededScreen()
                         loading -> LoadingScreen()
                         signedInUserId == null -> LoginScreen(busy, message, ::signIn)
-                        else -> ReminderHome(signedInEmail, busy, message, ::signOut)
+                        else -> ReminderHome(signedInUserId.orEmpty(), signedInEmail, busy, message, ::signOut, ::ensureReminderPermissions)
                     }
                 }
             }
@@ -93,11 +105,17 @@ class MainActivity : ComponentActivity() {
                     is SessionStatus.Authenticated -> {
                         signedInUserId = status.session.user?.id ?: client.auth.currentUserOrNull()?.id
                         signedInEmail = status.session.user?.email ?: client.auth.currentUserOrNull()?.email
+                        signedInUserId?.let { owner ->
+                            getSharedPreferences("reminder-session", MODE_PRIVATE).edit().putString("owner-id", owner).apply()
+                            ReminderData.showOwner(this@MainActivity, owner)
+                        }
                         loading = false
                         busy = false
                         message = null
                     }
                     is SessionStatus.NotAuthenticated -> {
+                        getSharedPreferences("reminder-session", MODE_PRIVATE).edit().remove("owner-id").apply()
+                        ReminderData.showOwner(this@MainActivity, null)
                         signedInUserId = null
                         signedInEmail = null
                         loading = false
@@ -143,6 +161,27 @@ class MainActivity : ComponentActivity() {
                 busy = false
             }
         }
+    }
+
+    private fun ensureReminderPermissions() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        requestExactAlarmAccessIfNeeded()
+    }
+
+    private fun requestExactAlarmAccessIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 31 && !getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) {
+            startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        signedInUserId?.let { ReminderAlarms.scheduleAll(this, ReminderData.all(this, it)) }
     }
 }
 @Composable
