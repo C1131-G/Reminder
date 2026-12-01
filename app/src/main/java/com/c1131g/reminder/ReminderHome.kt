@@ -153,7 +153,7 @@ private fun ReminderCard(item: ReminderItem, due: LocalDateTime, onEdit: () -> U
             if (item.tags.isNotEmpty()) Text(item.tags.joinToString(" · "), color = MaterialTheme.colorScheme.primary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onComplete) { Text("Complete") }
-                TextButton(onClick = onSnooze) { Text("Snooze 15 min") }
+                if (!due.isAfter(LocalDateTime.now())) TextButton(onClick = onSnooze) { Text("Snooze 15 min") }
                 TextButton(onClick = onEdit) { Text("Edit") }
             }
         }

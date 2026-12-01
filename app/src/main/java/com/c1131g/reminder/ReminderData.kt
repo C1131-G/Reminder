@@ -1,7 +1,7 @@
 package com.c1131g.reminder
 
 import android.content.Context
-import android.util.AtomicFile
+import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
@@ -10,6 +10,11 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.UUID
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Local Phase 2 data. Each Supabase user has a separate private file. */
 object ReminderData {
@@ -66,13 +71,13 @@ object ReminderData {
         if (visibleOwner == ownerId) mutableItems.value = next
     }
 
-    private fun file(context: Context, ownerId: String): AtomicFile {
+    private fun file(context: Context, ownerId: String): File {
         val safeId = UUID.fromString(ownerId).toString()
-        return AtomicFile(context.filesDir.resolve("reminders-$safeId.json"))
+        return context.filesDir.resolve("reminders-$safeId.json")
     }
 
     private fun read(context: Context, ownerId: String): List<ReminderItem> = try {
-        val array = JSONArray(file(context, ownerId).openRead().bufferedReader().use { it.readText() })
+        val array = JSONArray(file(context, ownerId).bufferedReader().use { it.readText() })
         (0 until array.length()).mapNotNull { index ->
             runCatching {
                 val row = array.getJSONObject(index)
@@ -104,14 +109,20 @@ object ReminderData {
                 put("snoozed", item.snoozedUntilMillis ?: 0)
             })
         }
-        val atomic = file(context, ownerId)
-        val stream = atomic.startWrite()
-        try {
+        val target = file(context, ownerId)
+        val temporary = File(target.parentFile, "${target.name}.tmp")
+        FileOutputStream(temporary).use { stream ->
             stream.write(array.toString().toByteArray(Charsets.UTF_8))
-            atomic.finishWrite(stream)
-        } catch (error: Exception) {
-            atomic.failWrite(stream)
-            throw error
+            stream.fd.sync()
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } else {
+            check(temporary.renameTo(target)) { "Could not replace reminder file" }
         }
     }
 }
