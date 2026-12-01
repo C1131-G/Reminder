@@ -115,9 +115,21 @@ class MainActivity : ComponentActivity() {
                     }
                     SessionStatus.Initializing -> loading = true
                     is SessionStatus.RefreshFailure -> {
+                        if (signedInUserId == null) {
+                            getSharedPreferences("reminder-session", MODE_PRIVATE)
+                                .getString("owner-id", null)?.let { owner ->
+                                    signedInUserId = owner
+                                    ReminderData.showOwner(this@MainActivity, owner)
+                                    ReminderSync.schedulePeriodic(this@MainActivity)
+                                }
+                        }
                         loading = false
                         busy = false
-                        message = "Your saved session could not be restored. Please sign in again."
+                        message = if (signedInUserId == null) {
+                            "Your saved session could not be restored. Please sign in again."
+                        } else {
+                            "Offline reminders are available. Sync will resume when your session reconnects."
+                        }
                     }
                 }
             }
