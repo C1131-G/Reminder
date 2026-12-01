@@ -15,7 +15,9 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class OfflineReminderDatabaseTest {
-    @Test fun pendingReminderAndHistorySurviveDatabaseReopen() = runBlocking {
+    @Test
+    fun pendingReminderAndHistorySurviveDatabaseReopen() {
+      runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "offline-reminder-${UUID.randomUUID()}.db"
         val owner = UUID.randomUUID().toString()
@@ -38,5 +40,6 @@ class OfflineReminderDatabaseTest {
         } finally {
             assertTrue(context.deleteDatabase(name))
         }
+      }
     }
 }
