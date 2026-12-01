@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -52,8 +53,11 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 private data class Destination(val title: String, val icon: ImageVector, val detail: String)
 
@@ -75,7 +79,9 @@ internal fun ReminderHome(
     onEnsurePermissions: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val items by ReminderData.items.collectAsState()
+    val syncState by ReminderSync.state.collectAsState()
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<ReminderItem?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -112,8 +118,8 @@ internal fun ReminderHome(
                     ReminderCard(
                         item, due,
                         onEdit = { editing = item; editorOpen = true },
-                        onComplete = { ReminderData.complete(context, ownerId, item.id) },
-                        onSnooze = { ReminderData.snooze(context, ownerId, item.id) },
+                        onComplete = { scope.launch { ReminderData.complete(context, ownerId, item.id) } },
+                        onSnooze = { scope.launch { ReminderData.snooze(context, ownerId, item.id) } },
                     )
                     Spacer(Modifier.height(12.dp))
                 }
@@ -127,6 +133,23 @@ internal fun ReminderHome(
                         )
                         if (selected == 4) {
                             if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
+                            Text(
+                                when (syncState.stage) {
+                                    SyncStage.WAITING -> "Changes are saved on this phone. Sync is waiting for a connection."
+                                    SyncStage.SYNCING -> "Syncing reminders…"
+                                    SyncStage.SYNCED -> "Reminders synced."
+                                    SyncStage.ERROR -> "Sync could not finish. Changes are saved on this phone and will retry."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            syncState.lastSuccess?.let { stamp ->
+                                val formatted = runCatching {
+                                    DateTimeFormatter.ofPattern("d MMM, h:mm a").withZone(ZoneId.systemDefault())
+                                        .format(Instant.parse(stamp))
+                                }.getOrNull()
+                                if (formatted != null) Text("Last synced $formatted", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(onClick = { ReminderSync.schedule(context) }) { Text("Sync now") }
                             Button(onClick = onSignOut, enabled = !busy) { Text(if (busy) "Signing out…" else "Sign out") }
                         }
                     }
@@ -137,8 +160,8 @@ internal fun ReminderHome(
     if (editorOpen) ReminderEditor(
         ownerId = ownerId, existing = editing,
         onDismiss = { editorOpen = false },
-        onSave = { item -> ReminderData.upsert(context, item); onEnsurePermissions(); editorOpen = false },
-        onDelete = { item -> ReminderData.delete(context, ownerId, item.id); editorOpen = false },
+        onSave = { item -> scope.launch { ReminderData.upsert(context, item) }; onEnsurePermissions(); editorOpen = false },
+        onDelete = { item -> scope.launch { ReminderData.delete(context, ownerId, item.id) }; editorOpen = false },
     )
 }
 
@@ -152,8 +175,10 @@ private fun ReminderCard(item: ReminderItem, due: LocalDateTime, onEdit: () -> U
             if (item.note.isNotBlank()) Text(item.note, style = MaterialTheme.typography.bodyMedium)
             if (item.tags.isNotEmpty()) Text(item.tags.joinToString(" · "), color = MaterialTheme.colorScheme.primary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onComplete) { Text("Complete") }
-                if (!due.isAfter(LocalDateTime.now())) TextButton(onClick = onSnooze) { Text("Snooze 15 min") }
+                if (!due.isAfter(LocalDateTime.now())) {
+                    TextButton(onClick = onComplete) { Text("Complete") }
+                    TextButton(onClick = onSnooze) { Text("Snooze 15 min") }
+                }
                 TextButton(onClick = onEdit) { Text("Edit") }
             }
         }

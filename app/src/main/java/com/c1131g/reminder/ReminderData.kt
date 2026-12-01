@@ -1,87 +1,173 @@
 package com.c1131g.reminder
 
 import android.content.Context
-import android.os.Build
+import androidx.room.withTransaction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
-import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.UUID
-import java.io.File
-import java.io.FileOutputStream
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
-/** Local Phase 2 data. Each Supabase user has a separate private file. */
+/** Room is the offline source of truth. A legacy JSON file is imported once per owner. */
 object ReminderData {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var observer: Job? = null
     private var visibleOwner: String? = null
     private val mutableItems = MutableStateFlow<List<ReminderItem>>(emptyList())
     val items = mutableItems.asStateFlow()
+    private val mutableOccurrences = MutableStateFlow<List<OccurrenceEntity>>(emptyList())
+    val occurrences = mutableOccurrences.asStateFlow()
 
-    @Synchronized
-    fun showOwner(context: Context, ownerId: String?) {
-        if (ownerId == null) mutableItems.value.forEach { ReminderAlarms.cancel(context, it.id); ReminderAlarms.dismiss(context, it.id) }
+    private fun occurrenceId(action: String, ownerId: String, reminderId: String, due: LocalDateTime): String =
+        UUID.nameUUIDFromBytes("$action:$ownerId:$reminderId:$due".toByteArray(Charsets.UTF_8)).toString()
+
+    suspend fun showOwner(context: Context, ownerId: String?) {
+        val previous = visibleOwner
+        observer?.cancel()
+        observer = null
+        if (ownerId == null) {
+            mutableItems.value.forEach { ReminderAlarms.cancel(context, it.id); ReminderAlarms.dismiss(context, it.id) }
+            visibleOwner = null
+            mutableItems.value = emptyList()
+            mutableOccurrences.value = emptyList()
+            return
+        }
+        if (previous != null && previous != ownerId) {
+            mutableItems.value.forEach { ReminderAlarms.cancel(context, it.id); ReminderAlarms.dismiss(context, it.id) }
+        }
         visibleOwner = ownerId
-        mutableItems.value = if (ownerId == null) emptyList() else read(context, ownerId)
-        if (ownerId != null) ReminderAlarms.scheduleAll(context, mutableItems.value)
+        ReminderSync.restoreStatus(context, ownerId)
+        migrateLegacy(context, ownerId)
+        recordMissed(context, ownerId)
+        val dao = ReminderDatabase.get(context).dao()
+        mutableItems.value = dao.all(ownerId).filter { it.deletedAt == null }.map(ReminderEntity::toItem)
+        mutableOccurrences.value = dao.allOccurrences(ownerId).sortedByDescending { it.occurredAt }
+        ReminderAlarms.scheduleAll(context, mutableItems.value)
+        observer = scope.launch {
+            launch {
+                dao.observeActive(ownerId).collect { rows ->
+                    if (visibleOwner == ownerId) {
+                        val next = rows.map(ReminderEntity::toItem)
+                        val nextIds = next.mapTo(mutableSetOf()) { it.id }
+                        mutableItems.value.filter { it.id !in nextIds }.forEach {
+                            ReminderAlarms.cancel(context, it.id)
+                            ReminderAlarms.dismiss(context, it.id)
+                        }
+                        mutableItems.value = next
+                        ReminderAlarms.scheduleAll(context, mutableItems.value)
+                    }
+                }
+            }
+            launch {
+                dao.observeOccurrences(ownerId).collect { rows ->
+                    if (visibleOwner == ownerId) mutableOccurrences.value = rows
+                }
+            }
+        }
+        ReminderSync.schedule(context)
     }
 
-    @Synchronized
-    fun all(context: Context, ownerId: String): List<ReminderItem> = read(context, ownerId)
+    suspend fun all(context: Context, ownerId: String): List<ReminderItem> =
+        ReminderDatabase.get(context).dao().all(ownerId).filter { it.deletedAt == null }.map(ReminderEntity::toItem)
 
-    @Synchronized
-    fun upsert(context: Context, item: ReminderItem) {
-        val next = read(context, item.ownerId).filterNot { it.id == item.id } + item
-        write(context, item.ownerId, next)
-        publish(item.ownerId, next)
+    suspend fun recordMissed(context: Context, ownerId: String) {
+        val db = ReminderDatabase.get(context)
+        db.withTransaction {
+            val dao = db.dao()
+            val recorded = dao.allOccurrences(ownerId).filter { it.action == "MISSED" }
+                .map { it.reminderId to LocalDateTime.parse(it.dueLocal) }.toSet()
+            dao.all(ownerId).filter { it.deletedAt == null }.forEach { row ->
+                val item = row.toItem()
+                val due = item.nextDue() ?: return@forEach
+                if (item.alertAt()?.isBefore(LocalDate.now().atStartOfDay()) == true && (item.id to due) !in recorded) {
+                    val stamp = Instant.now().toString()
+                    dao.upsertOccurrence(OccurrenceEntity(occurrenceId("MISSED", ownerId, item.id, due), ownerId, item.id, due.toString(), "MISSED", stamp))
+                }
+            }
+        }
+    }
+
+    suspend fun upsert(context: Context, item: ReminderItem) {
+        val db = ReminderDatabase.get(context)
+        db.withTransaction {
+            val before = db.dao().find(item.ownerId, item.id)
+            db.dao().upsert(item.toEntity(Instant.now().toString(), before?.lastSyncedAt))
+        }
         ReminderAlarms.schedule(context, item)
+        ReminderSync.schedule(context)
     }
 
-    @Synchronized
-    fun delete(context: Context, ownerId: String, id: String) {
-        val next = read(context, ownerId).filterNot { it.id == id }
-        write(context, ownerId, next)
-        publish(ownerId, next)
+    suspend fun delete(context: Context, ownerId: String, id: String) {
+        val db = ReminderDatabase.get(context)
+        val deleted = db.withTransaction {
+            val before = db.dao().find(ownerId, id) ?: return@withTransaction false
+            val stamp = Instant.now().toString()
+            db.dao().upsert(before.copy(updatedAt = stamp, deletedAt = stamp, pending = true))
+            true
+        }
+        if (!deleted) return
         ReminderAlarms.cancel(context, id)
         ReminderAlarms.dismiss(context, id)
+        ReminderSync.schedule(context)
     }
 
-    @Synchronized
-    fun complete(context: Context, ownerId: String, id: String) {
-        val original = read(context, ownerId).firstOrNull { it.id == id } ?: return
-        val due = original.nextDue() ?: return
-        val through = if (original.repeat == RepeatRule.ONCE) due.toLocalDate() else maxOf(due.toLocalDate(), LocalDate.now())
-        upsert(context, original.copy(completedThrough = through, snoozedUntilMillis = null))
+    suspend fun complete(context: Context, ownerId: String, id: String, discussionNote: String = "") {
+        val db = ReminderDatabase.get(context)
+        val next = db.withTransaction {
+            val dao = db.dao()
+            val before = dao.find(ownerId, id) ?: return@withTransaction null
+            if (before.deletedAt != null) return@withTransaction null
+            val original = before.toItem()
+            val due = original.nextDue() ?: return@withTransaction null
+            val stamp = Instant.now().toString()
+            val through = if (original.repeat == RepeatRule.ONCE) due.toLocalDate() else maxOf(due.toLocalDate(), LocalDate.now())
+            val updated = original.copy(completedThrough = through, snoozedUntilMillis = null)
+            dao.upsert(updated.toEntity(stamp, before.lastSyncedAt))
+            dao.upsertOccurrence(OccurrenceEntity(occurrenceId("COMPLETED", ownerId, id, due), ownerId, id, due.toString(), "COMPLETED", stamp, discussionNote))
+            updated
+        } ?: return
+        ReminderAlarms.schedule(context, next)
         ReminderAlarms.dismiss(context, id)
+        ReminderSync.schedule(context)
     }
 
-    @Synchronized
-    fun snooze(context: Context, ownerId: String, id: String) {
-        val original = read(context, ownerId).firstOrNull { it.id == id } ?: return
-        if (original.nextDue() == null) return
-        upsert(context, original.copy(snoozedUntilMillis = System.currentTimeMillis() + 15 * 60_000L))
+    suspend fun snooze(context: Context, ownerId: String, id: String) {
+        val db = ReminderDatabase.get(context)
+        val next = db.withTransaction {
+            val dao = db.dao()
+            val before = dao.find(ownerId, id) ?: return@withTransaction null
+            if (before.deletedAt != null) return@withTransaction null
+            val original = before.toItem()
+            val due = original.nextDue() ?: return@withTransaction null
+            val stamp = Instant.now().toString()
+            val updated = original.copy(snoozedUntilMillis = System.currentTimeMillis() + 15 * 60_000L)
+            dao.upsert(updated.toEntity(stamp, before.lastSyncedAt))
+            dao.upsertOccurrence(OccurrenceEntity(UUID.randomUUID().toString(), ownerId, id, due.toString(), "SNOOZED", stamp))
+            updated
+        } ?: return
+        ReminderAlarms.schedule(context, next)
         ReminderAlarms.dismiss(context, id)
+        ReminderSync.schedule(context)
     }
 
-    private fun publish(ownerId: String, next: List<ReminderItem>) {
-        if (visibleOwner == ownerId) mutableItems.value = next
-    }
-
-    private fun file(context: Context, ownerId: String): File {
-        val safeId = UUID.fromString(ownerId).toString()
-        return context.filesDir.resolve("reminders-$safeId.json")
-    }
-
-    private fun read(context: Context, ownerId: String): List<ReminderItem> = try {
-        val array = JSONArray(file(context, ownerId).bufferedReader().use { it.readText() })
-        (0 until array.length()).mapNotNull { index ->
-            runCatching {
+    private suspend fun migrateLegacy(context: Context, ownerId: String) {
+        val preferences = context.getSharedPreferences("reminder-migration", Context.MODE_PRIVATE)
+        if (preferences.getBoolean(ownerId, false)) return
+        val file = context.filesDir.resolve("reminders-${UUID.fromString(ownerId)}.json")
+        if (file.exists()) {
+            val array = JSONArray(file.readText())
+            val dao = ReminderDatabase.get(context).dao()
+            for (index in 0 until array.length()) {
                 val row = array.getJSONObject(index)
-                ReminderItem(
+                val item = ReminderItem(
                     id = row.getString("id"), ownerId = ownerId,
                     title = row.getString("title"), kind = ReminderKind.valueOf(row.getString("kind")),
                     note = row.optString("note"),
@@ -91,38 +177,9 @@ object ReminderData {
                     completedThrough = row.optString("completed").takeIf(String::isNotEmpty)?.let(LocalDate::parse),
                     snoozedUntilMillis = row.optLong("snoozed").takeIf { it > 0 },
                 )
-            }.getOrNull()
-        }
-    } catch (_: java.io.FileNotFoundException) {
-        emptyList()
-    }
-
-    private fun write(context: Context, ownerId: String, items: List<ReminderItem>) {
-        val array = JSONArray()
-        items.forEach { item ->
-            array.put(JSONObject().apply {
-                put("id", item.id); put("title", item.title); put("kind", item.kind.name)
-                put("note", item.note); put("tags", JSONArray(item.tags))
-                put("date", item.startDate.toString()); put("time", item.time.toString())
-                put("repeat", item.repeat.name); put("weekdays", item.weekdayMask)
-                put("completed", item.completedThrough?.toString() ?: "")
-                put("snoozed", item.snoozedUntilMillis ?: 0)
-            })
-        }
-        val target = file(context, ownerId)
-        val temporary = File(target.parentFile, "${target.name}.tmp")
-        FileOutputStream(temporary).use { stream ->
-            stream.write(array.toString().toByteArray(Charsets.UTF_8))
-            stream.fd.sync()
-        }
-        if (Build.VERSION.SDK_INT >= 26) {
-            try {
-                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                if (dao.find(ownerId, item.id) == null) dao.upsert(item.toEntity(Instant.now().toString()))
             }
-        } else {
-            check(temporary.renameTo(target)) { "Could not replace reminder file" }
         }
+        preferences.edit().putBoolean(ownerId, true).apply()
     }
 }

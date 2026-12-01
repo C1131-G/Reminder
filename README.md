@@ -29,5 +29,17 @@ Sign in, then use **Add** on Today or Upcoming. Choose Custom, Watch, Friend, or
 
 The app asks for notification permission on Android 13 and newer and opens the Android Alarms and reminders access page when exact scheduling is not allowed. Until exact access is granted, Android may deliver alarms later than the requested time. Alarms are restored after reboot, app update, timezone or clock changes, and sign in.
 
-Phase 2 reminder records live privately on this phone, separated by signed in account. Supabase sync and multi device history are planned for Phase 3. Signing out stops this phone's reminder alarms, but keeps its local records for your next sign in.
+## Private sync and history
+
+Phase 3 stores reminders and completion or snooze history in Room on the phone, then syncs them to separate owner protected tables in the same Supabase project as Task. Edits and deletes made offline stay queued until a connection is available. Background sync runs after changes, on sign in, and periodically; Settings shows its state and offers **Sync now**. The most recent edit wins if two devices change the same reminder. Signing out cancels this phone's alarms and background sync while keeping its local records for the next sign in.
+
+The existing Phase 2 JSON files are imported into Room once after sign in. The shared Routine project's canonical migration is in Task as `20261201094438_reminder_phase3.sql`; a copy is in `supabase/schema/reminder_phase3.sql` here for standalone setup. Apply that SQL before using this app with a different Supabase project. Its policies permit each signed in owner to access only their own records. Media and suggestion settings tables are prepared for Phase 4; the Watch screen remains an empty state in Phase 3.
+
+### Two phone sync check
+
+1. Install the APK on two Android phones and sign in with the same Task account.
+2. On phone A, turn off its network, add a reminder for tomorrow, and confirm it appears in Upcoming.
+3. Restore the network. In Settings, tap **Sync now** and wait for **Reminders synced**.
+4. On phone B, tap **Sync now**. The reminder should appear in Upcoming. Edit its title, sync, then sync phone A and confirm the new title appears.
+5. Delete the reminder on phone A, sync both phones, and confirm it disappears from phone B. A due reminder can also be completed to check that its occurrence is saved for later Dashboard history.
 

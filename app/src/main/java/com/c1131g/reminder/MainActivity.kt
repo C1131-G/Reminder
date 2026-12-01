@@ -49,26 +49,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.core.content.ContextCompat
 import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
-import io.github.jan.supabase.createSupabaseClient
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         requestExactAlarmAccessIfNeeded()
     }
-    private val supabase: SupabaseClient? by lazy {
-        if (BuildConfig.SUPABASE_URL.isBlank() || BuildConfig.SUPABASE_PUBLISHABLE_KEY.isBlank()) {
-            null
-        } else {
-            createSupabaseClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY) {
-                install(Auth)
-            }
-        }
-    }
+    private val supabase: SupabaseClient? by lazy { (application as ReminderApplication).supabase }
 
     private var signedInUserId by mutableStateOf<String?>(null)
     private var signedInEmail by mutableStateOf<String?>(null)
@@ -108,6 +98,7 @@ class MainActivity : ComponentActivity() {
                         signedInUserId?.let { owner ->
                             getSharedPreferences("reminder-session", MODE_PRIVATE).edit().putString("owner-id", owner).apply()
                             ReminderData.showOwner(this@MainActivity, owner)
+                            ReminderSync.schedulePeriodic(this@MainActivity)
                         }
                         loading = false
                         busy = false
@@ -116,6 +107,7 @@ class MainActivity : ComponentActivity() {
                     is SessionStatus.NotAuthenticated -> {
                         getSharedPreferences("reminder-session", MODE_PRIVATE).edit().remove("owner-id").apply()
                         ReminderData.showOwner(this@MainActivity, null)
+                        ReminderSync.stop(this@MainActivity)
                         signedInUserId = null
                         signedInEmail = null
                         loading = false
@@ -181,7 +173,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        signedInUserId?.let { ReminderAlarms.scheduleAll(this, ReminderData.all(this, it)) }
+        signedInUserId?.let { ReminderSync.schedule(this) }
     }
 }
 @Composable

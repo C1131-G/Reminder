@@ -16,6 +16,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object ReminderAlarms {
     private const val channel = "personal-reminders"
@@ -104,16 +107,29 @@ object ReminderAlarms {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in setOf(ReminderAlarms.actionFire, ReminderAlarms.actionComplete, ReminderAlarms.actionSnooze)) return
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                handle(context, intent)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private suspend fun handle(context: Context, intent: Intent) {
         when (intent.action) {
             ReminderAlarms.actionFire, ReminderAlarms.actionComplete, ReminderAlarms.actionSnooze -> {
                 val id = intent.getStringExtra(ReminderAlarms.extraId) ?: return
                 val owner = intent.getStringExtra(ReminderAlarms.extraOwner) ?: return
                 if (context.getSharedPreferences("reminder-session", Context.MODE_PRIVATE).getString("owner-id", null) != owner) return
                 val item = ReminderData.all(context, owner).firstOrNull { it.id == id } ?: return
+                if (item.alertAt()?.isAfter(LocalDateTime.now().plusMinutes(1)) != false) return
                 when (intent.action) {
                     ReminderAlarms.actionComplete -> ReminderData.complete(context, owner, id)
                     ReminderAlarms.actionSnooze -> ReminderData.snooze(context, owner, id)
-                    else -> if (item.alertAt()?.isAfter(LocalDateTime.now().plusMinutes(1)) == false) ReminderAlarms.notify(context, item)
+                    else -> ReminderAlarms.notify(context, item)
                 }
             }
         }
@@ -127,6 +143,14 @@ class ReminderSystemReceiver : BroadcastReceiver() {
                 Intent.ACTION_MY_PACKAGE_REPLACED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
             )) return
         val owner = context.getSharedPreferences("reminder-session", Context.MODE_PRIVATE).getString("owner-id", null) ?: return
-        ReminderAlarms.scheduleAll(context, ReminderData.all(context, owner))
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                ReminderAlarms.scheduleAll(context, ReminderData.all(context, owner))
+                ReminderSync.schedule(context)
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 }
