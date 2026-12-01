@@ -13,9 +13,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
-import io.github.jan.supabase.postgrest.from
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,21 +37,6 @@ object ReminderSync {
         val last = context.getSharedPreferences("reminder-sync", Context.MODE_PRIVATE)
             .getString("last-success-$ownerId", null)
         mutableState.value = SyncState(if (last == null) SyncStage.WAITING else SyncStage.SYNCED, last)
-    }
-
-    private suspend inline fun <reified T> loadAll(client: SupabaseClient, table: String, ownerId: String): List<T> {
-        val all = mutableListOf<T>()
-        var start = 0L
-        do {
-            val page = client.from(table).select {
-                filter { eq("owner_id", ownerId) }
-                order("id", Order.ASCENDING)
-                range(start..start + 499)
-            }.decodeList<T>()
-            all.addAll(page)
-            start += page.size
-        } while (page.size == 500)
-        return all
     }
 
     fun schedule(context: Context) {
@@ -83,9 +65,18 @@ object ReminderSync {
         mutableState.value = mutableState.value.copy(stage = SyncStage.SYNCING)
         val client = (context.applicationContext as ReminderApplication).supabase ?: error("Supabase is not configured")
         val db = ReminderDatabase.get(context)
+        syncDatabase(db, ownerId, SupabaseReminderCloud(client))
+        val completedAt = Instant.now().toString()
+        context.getSharedPreferences("reminder-sync", Context.MODE_PRIVATE).edit()
+            .putString("last-success-$ownerId", completedAt).apply()
+        mutableState.value = SyncState(SyncStage.SYNCED, completedAt)
+        ReminderAlarms.scheduleAll(context, ReminderData.all(context, ownerId))
+    }
+
+    internal suspend fun syncDatabase(db: ReminderDatabase, ownerId: String, cloud: ReminderCloud) {
         val dao = db.dao()
 
-        val remoteBefore = loadAll<RemoteReminder>(client, "reminders", ownerId).associateBy { it.id }
+        val remoteBefore = cloud.reminders(ownerId).associateBy { it.id }
         dao.pending(ownerId).forEach { local ->
             val remote = remoteBefore[local.id]
             if (remote != null && newerVersion(remote.updatedAt, local.updatedAt)) {
@@ -93,11 +84,11 @@ object ReminderSync {
                     if (dao.find(ownerId, local.id)?.updatedAt == local.updatedAt) dao.upsert(remote.toLocal())
                 }
             } else {
-                client.from("reminders").upsert(local.toRemote())
+                cloud.saveReminder(local.toRemote())
                 dao.markSynced(local.id, local.updatedAt)
             }
         }
-        loadAll<RemoteReminder>(client, "reminders", ownerId).forEach { remote ->
+        cloud.reminders(ownerId).forEach { remote ->
                 db.withTransaction {
                     val local = dao.find(ownerId, remote.id)
                     if (local == null || (!local.pending && newerVersion(remote.updatedAt, local.updatedAt))) {
@@ -106,9 +97,9 @@ object ReminderSync {
                 }
             }
 
-        ReminderData.recordMissed(context, ownerId)
+        ReminderData.recordMissed(db, ownerId)
 
-        val remoteOccurrences = loadAll<RemoteOccurrence>(client, "reminder_occurrences", ownerId).associateBy { it.id }
+        val remoteOccurrences = cloud.occurrences(ownerId).associateBy { it.id }
         dao.pendingOccurrences(ownerId).forEach { local ->
             val remote = remoteOccurrences[local.id]
             if (remote != null && newerVersion(remote.updatedAt, local.updatedAt)) {
@@ -116,11 +107,11 @@ object ReminderSync {
                     if (dao.findOccurrence(ownerId, local.id)?.updatedAt == local.updatedAt) dao.upsertOccurrence(remote.toLocal())
                 }
             } else {
-                client.from("reminder_occurrences").upsert(local.toRemote())
+                cloud.saveOccurrence(local.toRemote())
                 dao.markOccurrenceSynced(local.id, local.updatedAt)
             }
         }
-        loadAll<RemoteOccurrence>(client, "reminder_occurrences", ownerId).forEach { remote ->
+        cloud.occurrences(ownerId).forEach { remote ->
                 db.withTransaction {
                     val local = dao.findOccurrence(ownerId, remote.id)
                     if (local == null || (!local.pending && newerVersion(remote.updatedAt, local.updatedAt))) {
@@ -129,7 +120,7 @@ object ReminderSync {
                 }
             }
 
-        val remoteMedia = loadAll<RemoteMedia>(client, "media_items", ownerId).associateBy { it.id }
+        val remoteMedia = cloud.media(ownerId).associateBy { it.id }
         dao.allMedia(ownerId).filter { it.pending }.forEach { local ->
             val remote = remoteMedia[local.id]
             if (remote != null && newerVersion(remote.updatedAt, local.updatedAt)) {
@@ -137,11 +128,11 @@ object ReminderSync {
                     if (dao.findMedia(ownerId, local.id)?.updatedAt == local.updatedAt) dao.upsertMedia(remote.toLocal())
                 }
             } else {
-                client.from("media_items").upsert(local.toRemote())
+                cloud.saveMedia(local.toRemote())
                 dao.markMediaSynced(local.id, local.updatedAt)
             }
         }
-        loadAll<RemoteMedia>(client, "media_items", ownerId).forEach { remote ->
+        cloud.media(ownerId).forEach { remote ->
                 db.withTransaction {
                     val local = dao.findMedia(ownerId, remote.id)
                     if (local == null || (!local.pending && newerVersion(remote.updatedAt, local.updatedAt))) {
@@ -150,15 +141,14 @@ object ReminderSync {
                 }
             }
 
-        val remoteSettings = client.from("suggestion_settings").select { filter { eq("owner_id", ownerId) } }
-            .decodeList<RemoteSuggestionSettings>().firstOrNull()
+        val remoteSettings = cloud.settings(ownerId)
         val localSettings = dao.settings(ownerId)
         when {
             localSettings == null && remoteSettings != null -> db.withTransaction {
                 if (dao.settings(ownerId) == null) dao.upsertSettings(remoteSettings.toLocal())
             }
             localSettings != null && localSettings.pending && (remoteSettings == null || !newerVersion(remoteSettings.updatedAt, localSettings.updatedAt)) -> {
-                client.from("suggestion_settings").upsert(localSettings.toRemote())
+                cloud.saveSettings(localSettings.toRemote())
                 dao.markSettingsSynced(localSettings.ownerId, localSettings.updatedAt)
             }
             localSettings != null && remoteSettings != null && newerVersion(remoteSettings.updatedAt, localSettings.updatedAt) ->
@@ -166,11 +156,6 @@ object ReminderSync {
                     if (dao.settings(ownerId)?.updatedAt == localSettings.updatedAt) dao.upsertSettings(remoteSettings.toLocal())
                 }
         }
-        val completedAt = Instant.now().toString()
-        context.getSharedPreferences("reminder-sync", Context.MODE_PRIVATE).edit()
-            .putString("last-success-$ownerId", completedAt).apply()
-        mutableState.value = SyncState(SyncStage.SYNCED, completedAt)
-        ReminderAlarms.scheduleAll(context, ReminderData.all(context, ownerId))
     }
 }
 

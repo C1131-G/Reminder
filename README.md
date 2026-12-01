@@ -43,3 +43,5 @@ The existing Phase 2 JSON files are imported into Room once after sign in. The s
 4. On phone B, tap **Sync now**. The reminder should appear in Upcoming. Edit its title, sync, then sync phone A and confirm the new title appears.
 5. Delete the reminder on phone A, sync both phones, and confirm it disappears from phone B. A due reminder can also be completed to check that its occurrence is saved for later Dashboard history.
 
+GitHub Actions builds the configured APK, runs unit tests that simulate two separate offline devices, and runs a Room persistence test on a CI Android emulator. No emulator installation is needed on your computer.
+

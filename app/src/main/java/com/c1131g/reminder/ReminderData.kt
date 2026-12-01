@@ -78,8 +78,9 @@ object ReminderData {
     suspend fun all(context: Context, ownerId: String): List<ReminderItem> =
         ReminderDatabase.get(context).dao().all(ownerId).filter { it.deletedAt == null }.map(ReminderEntity::toItem)
 
-    suspend fun recordMissed(context: Context, ownerId: String) {
-        val db = ReminderDatabase.get(context)
+    suspend fun recordMissed(context: Context, ownerId: String) = recordMissed(ReminderDatabase.get(context), ownerId)
+
+    internal suspend fun recordMissed(db: ReminderDatabase, ownerId: String) {
         db.withTransaction {
             val dao = db.dao()
             val recorded = dao.allOccurrences(ownerId).filter { it.action == "MISSED" }
