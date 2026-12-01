@@ -4,6 +4,7 @@ select set_config('reminder.test_owner', (select id::text from auth.users limit 
 select set_config('reminder.test_id', gen_random_uuid()::text, true);
 select set_config('reminder.test_occurrence', gen_random_uuid()::text, true);
 select set_config('reminder.test_media', gen_random_uuid()::text, true);
+select set_config('reminder.test_own_insert', gen_random_uuid()::text, true);
 
 insert into public.reminders (id, owner_id, title, kind, start_date, local_time, repeat_rule)
 values (current_setting('reminder.test_id')::uuid, current_setting('reminder.test_owner')::uuid,
@@ -33,8 +34,17 @@ $$;
 select set_config('request.jwt.claim.sub', current_setting('reminder.test_owner'), true);
 set local role authenticated;
 
+insert into public.reminders (id, owner_id, title, kind, start_date, local_time, repeat_rule)
+values (current_setting('reminder.test_own_insert')::uuid, current_setting('reminder.test_owner')::uuid,
+        'Owner insert check', 'CUSTOM', current_date, '09:00', 'ONCE');
+update public.reminders set title = 'Owner update check', updated_at = now() + interval '3 seconds'
+where id = current_setting('reminder.test_own_insert')::uuid;
+
 do $$
 begin
+  if (select title from public.reminders where id = current_setting('reminder.test_own_insert')::uuid) <> 'Owner update check' then
+    raise exception 'owner cannot insert and update their reminder';
+  end if;
   if (select count(*) from public.reminders where id = current_setting('reminder.test_id')::uuid) <> 1 then
     raise exception 'owner cannot read their reminder';
   end if;
