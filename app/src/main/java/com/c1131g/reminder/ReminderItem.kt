@@ -24,8 +24,21 @@ data class ReminderItem(
     val snoozedUntilMillis: Long? = null,
 )
 
-fun ReminderItem.nextDue(): LocalDateTime? {
+fun ReminderItem.displayTitle(): String =
+    if (kind == ReminderKind.FRIEND && !title.trim().startsWith("Call ", ignoreCase = true)) "Call ${title.trim()}" else title
+
+fun ReminderItem.nextDue(today: LocalDate = LocalDate.now()): LocalDateTime? {
     if (repeat == RepeatRule.ONCE) return if (completedThrough == null) startDate.atTime(time) else null
+    if (kind == ReminderKind.BIRTHDAY && repeat == RepeatRule.YEARLY) {
+        val first = maxOf(startDate, today, completedThrough?.plusDays(1) ?: startDate)
+        for (year in first.year..first.year + 1) {
+            val month = startDate.month
+            val day = minOf(startDate.dayOfMonth, month.length(java.time.Year.isLeap(year.toLong())))
+            val date = LocalDate.of(year, month, day)
+            if (!date.isBefore(first)) return date.atTime(time)
+        }
+        return null
+    }
     val first = maxOf(startDate, completedThrough?.plusDays(1) ?: startDate)
     for (offset in 0 until 366 * 5) {
         val date = first.plusDays(offset.toLong())

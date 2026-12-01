@@ -42,4 +42,17 @@ class ReminderItemTest {
         val daily = item("2026-12-01", RepeatRule.DAILY).copy(completedThrough = LocalDate.parse("2026-12-01"))
         assertEquals("2026-12-02T08:00", daily.nextDue().toString())
     }
+
+    @Test fun oldBirthYearStillSchedulesCurrentOrNextBirthday() {
+        val birthday = item("1988-06-10", RepeatRule.YEARLY).copy(kind = ReminderKind.BIRTHDAY)
+        assertEquals("2026-06-10T08:00", birthday.nextDue(LocalDate.parse("2026-06-01")).toString())
+        assertEquals("2027-06-10T08:00", birthday.nextDue(LocalDate.parse("2026-06-11")).toString())
+        assertEquals("2027-06-10T08:00", birthday.copy(completedThrough = LocalDate.parse("2026-06-10"))
+            .nextDue(LocalDate.parse("2026-06-10")).toString())
+    }
+
+    @Test fun leapDayBirthdayClampsInOrdinaryYear() {
+        val birthday = item("2000-02-29", RepeatRule.YEARLY).copy(kind = ReminderKind.BIRTHDAY)
+        assertEquals("2027-02-28T08:00", birthday.nextDue(LocalDate.parse("2026-03-01")).toString())
+    }
 }

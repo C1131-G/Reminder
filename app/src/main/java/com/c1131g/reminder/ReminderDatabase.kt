@@ -97,6 +97,9 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE ownerId = :ownerId")
     suspend fun all(ownerId: String): List<ReminderEntity>
 
+    @Query("SELECT * FROM reminders WHERE ownerId = :ownerId")
+    fun observeAll(ownerId: String): Flow<List<ReminderEntity>>
+
     @Query("SELECT * FROM reminders WHERE ownerId = :ownerId AND id = :id LIMIT 1")
     suspend fun find(ownerId: String, id: String): ReminderEntity?
 

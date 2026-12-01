@@ -25,6 +25,8 @@ object ReminderData {
     val items = mutableItems.asStateFlow()
     private val mutableOccurrences = MutableStateFlow<List<OccurrenceEntity>>(emptyList())
     val occurrences = mutableOccurrences.asStateFlow()
+    private val mutableHistoryItems = MutableStateFlow<List<ReminderEntity>>(emptyList())
+    val historyItems = mutableHistoryItems.asStateFlow()
 
     private fun occurrenceId(action: String, ownerId: String, reminderId: String, due: LocalDateTime): String =
         UUID.nameUUIDFromBytes("$action:$ownerId:$reminderId:$due".toByteArray(Charsets.UTF_8)).toString()
@@ -38,6 +40,7 @@ object ReminderData {
             visibleOwner = null
             mutableItems.value = emptyList()
             mutableOccurrences.value = emptyList()
+            mutableHistoryItems.value = emptyList()
             return
         }
         if (previous != null && previous != ownerId) {
@@ -50,6 +53,7 @@ object ReminderData {
         val dao = ReminderDatabase.get(context).dao()
         mutableItems.value = dao.all(ownerId).filter { it.deletedAt == null }.map(ReminderEntity::toItem)
         mutableOccurrences.value = dao.allOccurrences(ownerId).sortedByDescending { it.occurredAt }
+        mutableHistoryItems.value = dao.all(ownerId)
         ReminderAlarms.scheduleAll(context, mutableItems.value)
         observer = scope.launch {
             launch {
@@ -69,6 +73,11 @@ object ReminderData {
             launch {
                 dao.observeOccurrences(ownerId).collect { rows ->
                     if (visibleOwner == ownerId) mutableOccurrences.value = rows
+                }
+            }
+            launch {
+                dao.observeAll(ownerId).collect { rows ->
+                    if (visibleOwner == ownerId) mutableHistoryItems.value = rows
                 }
             }
         }
@@ -128,6 +137,7 @@ object ReminderData {
             if (before.deletedAt != null) return@withTransaction null
             val original = before.toItem()
             val due = original.nextDue() ?: return@withTransaction null
+            if (due.isAfter(LocalDateTime.now())) return@withTransaction null
             val stamp = Instant.now().toString()
             val through = if (original.repeat == RepeatRule.ONCE) due.toLocalDate() else maxOf(due.toLocalDate(), LocalDate.now())
             val updated = original.copy(completedThrough = through, snoozedUntilMillis = null)
@@ -156,6 +166,18 @@ object ReminderData {
         } ?: return
         ReminderAlarms.schedule(context, next)
         ReminderAlarms.dismiss(context, id)
+        ReminderSync.schedule(context)
+    }
+
+    suspend fun updateDiscussionNote(context: Context, ownerId: String, occurrenceId: String, note: String) {
+        val db = ReminderDatabase.get(context)
+        db.withTransaction {
+            val dao = db.dao()
+            val occurrence = dao.findOccurrence(ownerId, occurrenceId) ?: return@withTransaction
+            val reminder = dao.find(ownerId, occurrence.reminderId) ?: return@withTransaction
+            if (occurrence.action != "COMPLETED" || reminder.kind != ReminderKind.FRIEND.name) return@withTransaction
+            dao.upsertOccurrence(occurrence.copy(discussionNote = note.trim(), updatedAt = Instant.now().toString(), pending = true))
+        }
         ReminderSync.schedule(context)
     }
 

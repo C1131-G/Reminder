@@ -33,6 +33,14 @@ Sign in, then use **Add** on Today or Upcoming. Choose Custom, Watch, Friend, or
 
 The app asks for notification permission on Android 13 and newer and opens the Android Alarms and reminders access page when exact scheduling is not allowed. Until exact access is granted, Android may deliver alarms later than the requested time. Alarms are restored after reboot, app update, timezone or clock changes, and sign in.
 
+## Friends, birthdays, and Dashboard
+
+Choose **Friend** when adding a reminder, enter the friend's name and a call schedule, and optionally add what you want to discuss. Friend reminders default to weekly. When the call is due, tap **Called** or the notification's **Called · add note** action. Save a discussion note after the call, or leave it blank and edit it later from Dashboard. The note is saved with that completed call, so later calls can have their own notes.
+
+Choose **Birthday**, enter the person's name and birth date, and keep the default 8 AM time or change it. It repeats yearly, including birthdays from years ago. A 29 February birthday falls on 28 February in non-leap years. Dashboard shows the next five birthdays, recent reminder completions, watched titles with ratings and reviews, and recent friend discussions. History remains visible after a reminder is deleted.
+
+In **Settings**, tap **Export my data** to save a JSON snapshot through Android's file picker. It contains reminders, completion and discussion history, media titles, ratings, reviews, and suggestion times for the signed-in account, including offline changes waiting to sync. The file is a readable backup; this version does not import JSON. Keep the exported file private because it contains personal notes.
+
 ## Private sync and history
 
 Phase 3 stores reminders and completion or snooze history in Room on the phone, then syncs them to separate owner protected tables in the same Supabase project as Task. Edits and deletes made offline stay queued until a connection is available. A previously signed in account can reopen its local reminders while offline even if its Supabase session needs refreshing. Background sync runs after changes, on sign in, and periodically; Settings shows its state and offers **Sync now**. The most recent edit wins if two devices change the same reminder. Signing out cancels this phone's alarms and background sync while keeping its local records for the next sign in.

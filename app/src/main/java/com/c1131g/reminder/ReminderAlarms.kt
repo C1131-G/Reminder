@@ -27,6 +27,7 @@ object ReminderAlarms {
     const val actionSnooze = "com.c1131g.reminder.SNOOZE"
     const val extraId = "reminder-id"
     const val extraOwner = "owner-id"
+    const val extraFriendCompletion = "complete-friend-id"
 
     fun scheduleAll(context: Context, items: List<ReminderItem>) = items.forEach { schedule(context, it) }
 
@@ -93,12 +94,20 @@ object ReminderAlarms {
             item.id.hashCode(),
             NotificationCompat.Builder(context, channel)
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setContentTitle(item.title)
+                .setContentTitle(item.displayTitle())
                 .setContentText(item.note.ifBlank { "Your reminder is due." })
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .addAction(0, "Complete", requireNotNull(actionIntent(actionComplete, 1)))
+                .addAction(0, if (item.kind == ReminderKind.FRIEND) "Called · add note" else "Complete",
+                    if (item.kind == ReminderKind.FRIEND) PendingIntent.getActivity(
+                        context, item.id.hashCode() + 1,
+                        Intent(context, MainActivity::class.java).apply {
+                            putExtra(extraFriendCompletion, item.id)
+                            putExtra(extraOwner, item.ownerId)
+                            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ) else requireNotNull(actionIntent(actionComplete, 1)))
                 .addAction(0, "Snooze 15 min", requireNotNull(actionIntent(actionSnooze, 2)))
                 .build(),
         )

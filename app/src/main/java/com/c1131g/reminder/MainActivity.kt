@@ -67,10 +67,12 @@ class MainActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var message by mutableStateOf<String?>(null)
     private var watchOpenRequests by mutableIntStateOf(0)
+    private var pendingFriendCompletion by mutableStateOf<Pair<String, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent.getBooleanExtra(MediaSuggestionAlarms.extraOpenWatch, false)) watchOpenRequests++
+        readFriendCompletion(intent)
         observeSession()
         setContent {
             ReminderTheme {
@@ -79,7 +81,9 @@ class MainActivity : ComponentActivity() {
                         supabase == null -> SetupNeededScreen()
                         loading -> LoadingScreen()
                         signedInUserId == null -> LoginScreen(busy, message, ::signIn)
-                        else -> ReminderHome(signedInUserId.orEmpty(), signedInEmail, busy, message, watchOpenRequests, ::signOut, ::ensureReminderPermissions)
+                        else -> ReminderHome(signedInUserId.orEmpty(), signedInEmail, busy, message, watchOpenRequests,
+                            pendingFriendCompletion?.takeIf { it.second == signedInUserId }?.first,
+                            { pendingFriendCompletion = null }, ::signOut, ::ensureReminderPermissions)
                     }
                 }
             }
@@ -89,6 +93,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(MediaSuggestionAlarms.extraOpenWatch, false)) watchOpenRequests++
+        readFriendCompletion(intent)
+    }
+
+    private fun readFriendCompletion(intent: Intent) {
+        val id = intent.getStringExtra(ReminderAlarms.extraFriendCompletion) ?: return
+        val owner = intent.getStringExtra(ReminderAlarms.extraOwner) ?: return
+        pendingFriendCompletion = id to owner
     }
 
     private fun observeSession() {
