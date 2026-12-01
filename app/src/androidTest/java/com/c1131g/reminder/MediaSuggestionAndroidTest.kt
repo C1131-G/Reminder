@@ -2,8 +2,13 @@ package com.c1131g.reminder
 
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -28,6 +33,10 @@ class MediaSuggestionAndroidTest {
                 updatedAt = Instant.now().toString())
             val dao = ReminderDatabase.get(context).dao()
             dao.upsertMedia(item)
+            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                InstrumentationRegistry.getInstrumentation().uiAutomation
+                    .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+            }
             context.getSharedPreferences("reminder-session", Context.MODE_PRIVATE).edit()
                 .putString("owner-id", owner).commit()
             try {
@@ -43,6 +52,8 @@ class MediaSuggestionAndroidTest {
                 assertEquals(item.id, context.getSharedPreferences("media-suggestion", Context.MODE_PRIVATE)
                     .getString("id-$owner", null))
                 assertTrue(dao.findMedia(owner, item.id)?.pending == true)
+                val notifications = context.getSystemService(NotificationManager::class.java).activeNotifications
+                assertTrue(notifications.any { it.notification.extras.getString(Notification.EXTRA_TEXT) == item.title })
             } finally {
                 MediaSuggestionAlarms.cancel(context)
                 context.getSharedPreferences("reminder-session", Context.MODE_PRIVATE).edit().remove("owner-id").commit()
