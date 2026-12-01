@@ -1,6 +1,6 @@
-# Reminder
+# Crem
 
-An Android reminder app written in Kotlin and Jetpack Compose.
+An Android reminder app written in Kotlin and Jetpack Compose. The source repository remains `Reminder`.
 
 ## Install on your Android phone
 

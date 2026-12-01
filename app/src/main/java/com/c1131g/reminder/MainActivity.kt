@@ -220,7 +220,7 @@ private fun LoginScreen(busy: Boolean, message: String?, onSignIn: (String, Stri
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Reminder", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Text("Crem", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(16.dp))
         Text("Welcome back", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
@@ -273,10 +273,10 @@ private fun AppTextField(
 }
 
 @Composable
-private fun LoadingScreen() = CenteredMessage("Opening Reminder", "Loading your saved session…")
+private fun LoadingScreen() = CenteredMessage("Opening Crem", "Loading your saved session…")
 
 @Composable
-private fun SetupNeededScreen() = CenteredMessage("Reminder needs Supabase", "Set the project URL and publishable key in the build environment.")
+private fun SetupNeededScreen() = CenteredMessage("Crem needs Supabase", "Set the project URL and publishable key in the build environment.")
 
 @Composable
 private fun CenteredMessage(title: String, detail: String) {
