@@ -155,10 +155,10 @@ internal fun WatchScreen(ownerId: String, onEnsurePermissions: () -> Unit, modif
                 try {
                     MediaData.save(context, ownerId, previous?.id, type, title, tags)
                     message = "Saved $title."
+                    editorOpen = false
+                    onEnsurePermissions()
                 } catch (error: Exception) { message = error.message ?: "Could not save the title." }
             }
-            editorOpen = false
-            onEnsurePermissions()
         },
         onDelete = { id ->
             scope.launch { MediaData.delete(context, ownerId, id) }
@@ -167,8 +167,13 @@ internal fun WatchScreen(ownerId: String, onEnsurePermissions: () -> Unit, modif
     reviewing?.let { item -> MediaReviewDialog(item,
         onDismiss = { reviewing = null },
         onSave = { rating, note ->
-            scope.launch { MediaData.markWatched(context, ownerId, item.id, rating, note) }
-            reviewing = null
+            scope.launch {
+                try {
+                    MediaData.markWatched(context, ownerId, item.id, rating, note)
+                    reviewing = null
+                    message = "Review saved."
+                } catch (error: Exception) { message = error.message ?: "Could not save the review." }
+            }
         }) }
 }
 
