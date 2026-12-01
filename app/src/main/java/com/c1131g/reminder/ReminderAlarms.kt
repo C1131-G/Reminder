@@ -147,6 +147,7 @@ class ReminderSystemReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 ReminderAlarms.scheduleAll(context, ReminderData.all(context, owner))
+                MediaSuggestionAlarms.schedule(context, owner, ReminderDatabase.get(context).dao().settings(owner))
                 ReminderSync.schedule(context)
             } finally {
                 pendingResult.finish()

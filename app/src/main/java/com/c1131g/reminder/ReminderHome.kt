@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,6 +76,7 @@ internal fun ReminderHome(
     email: String?,
     busy: Boolean,
     message: String?,
+    watchOpenRequests: Int,
     onSignOut: () -> Unit,
     onEnsurePermissions: () -> Unit,
 ) {
@@ -83,6 +85,7 @@ internal fun ReminderHome(
     val items by ReminderData.items.collectAsState()
     val syncState by ReminderSync.state.collectAsState()
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(watchOpenRequests) { if (watchOpenRequests > 0) selected = 2 }
     var editing by remember { mutableStateOf<ReminderItem?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
     val today = LocalDate.now()
@@ -105,7 +108,8 @@ internal fun ReminderHome(
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+            modifier = Modifier.fillMaxSize().padding(padding)
+                .then(if (selected == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                 .padding(horizontal = 20.dp, vertical = 24.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -113,7 +117,9 @@ internal fun ReminderHome(
                 if (selected < 2) TextButton(onClick = { editing = null; editorOpen = true }) { Text("Add") }
             }
             Spacer(Modifier.height(20.dp))
-            if (selected < 2 && listed.isNotEmpty()) {
+            if (selected == 2) {
+                WatchScreen(ownerId, onEnsurePermissions, Modifier.weight(1f))
+            } else if (selected < 2 && listed.isNotEmpty()) {
                 listed.forEach { (item, due) ->
                     ReminderCard(
                         item, due,
@@ -132,6 +138,7 @@ internal fun ReminderHome(
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (selected == 4) {
+                            SuggestionTimeSettings(ownerId, onEnsurePermissions)
                             if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
                             Text(
                                 when (syncState.stage) {

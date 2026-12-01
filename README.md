@@ -1,6 +1,6 @@
 # Reminder
 
-An Android reminder starter app written in Kotlin and Jetpack Compose.
+An Android reminder app written in Kotlin and Jetpack Compose.
 
 ## Install on your Android phone
 
@@ -37,7 +37,21 @@ The app asks for notification permission on Android 13 and newer and opens the A
 
 Phase 3 stores reminders and completion or snooze history in Room on the phone, then syncs them to separate owner protected tables in the same Supabase project as Task. Edits and deletes made offline stay queued until a connection is available. A previously signed in account can reopen its local reminders while offline even if its Supabase session needs refreshing. Background sync runs after changes, on sign in, and periodically; Settings shows its state and offers **Sync now**. The most recent edit wins if two devices change the same reminder. Signing out cancels this phone's alarms and background sync while keeping its local records for the next sign in.
 
-The existing Phase 2 JSON files are imported into Room once after sign in. The shared Routine project's canonical migration is in Task as `20261201094438_reminder_phase3.sql`; a copy is in `supabase/schema/reminder_phase3.sql` here for standalone setup. Apply that SQL before using this app with a different Supabase project. Its policies permit each signed in owner to access only their own records. Media and suggestion settings tables are prepared for Phase 4; the Watch screen remains an empty state in Phase 3.
+The existing Phase 2 JSON files are imported into Room once after sign in. The shared Routine project's canonical migration is in Task as `20261201094438_reminder_phase3.sql`; a copy is in `supabase/schema/reminder_phase3.sql` here for standalone setup. Apply that SQL before using this app with a different Supabase project. Its policies permit each signed in owner to access only their own records.
+
+## Watch Library and daily picks
+
+Use **Watch → Add title** for a movie or a whole series. **Import CSV** accepts a UTF-8 file with `type,title` and optional `tags` headers. Types are `MOVIE` or `SERIES`; quote any title or tag field that contains a comma. Example:
+
+```csv
+type,title,tags
+MOVIE,"The Grand, Adventure","family, comedy"
+SERIES,Example Show,drama
+```
+
+The importer skips duplicate type and title pairs, reports invalid rows, and accepts files up to 2 MB. The library and 1 to 5 ratings and review notes are saved offline and sync through the same owner-protected Supabase project as Task. **Watched** shows your private history.
+
+Settings starts with a 7 PM local-time suggestion for weekday movies and weekend series. Change either time there. The app randomly chooses an unwatched title that has been suggested the fewest times, so it goes through the current unwatched cycle before repeating. Open Watch for today's pick, or tap **Suggest now**. The daily Android notification uses the same notification and exact alarm permissions as reminders; Android can deliver it later if exact alarm access is denied. Suggestions and their rotation count are saved on this phone and the media rotation count syncs with the library.
 
 ### Two phone sync check
 

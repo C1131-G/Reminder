@@ -71,6 +71,7 @@ object ReminderSync {
             .putString("last-success-$ownerId", completedAt).apply()
         mutableState.value = SyncState(SyncStage.SYNCED, completedAt)
         ReminderAlarms.scheduleAll(context, ReminderData.all(context, ownerId))
+        MediaSuggestionAlarms.schedule(context, ownerId, db.dao().settings(ownerId))
     }
 
     internal suspend fun syncDatabase(db: ReminderDatabase, ownerId: String, cloud: ReminderCloud) {
@@ -121,6 +122,7 @@ object ReminderSync {
             }
 
         val remoteMedia = cloud.media(ownerId).associateBy { it.id }
+        val mediaToUpload = mutableListOf<MediaEntity>()
         dao.allMedia(ownerId).filter { it.pending }.forEach { local ->
             val remote = remoteMedia[local.id]
             if (remote != null && newerVersion(remote.updatedAt, local.updatedAt)) {
@@ -128,9 +130,12 @@ object ReminderSync {
                     if (dao.findMedia(ownerId, local.id)?.updatedAt == local.updatedAt) dao.upsertMedia(remote.toLocal())
                 }
             } else {
-                cloud.saveMedia(local.toRemote())
-                dao.markMediaSynced(local.id, local.updatedAt)
+                mediaToUpload.add(local)
             }
+        }
+        mediaToUpload.chunked(100).forEach { batch ->
+            cloud.saveMediaBatch(batch.map(MediaEntity::toRemote))
+            batch.forEach { dao.markMediaSynced(it.id, it.updatedAt) }
         }
         cloud.media(ownerId).forEach { remote ->
                 db.withTransaction {

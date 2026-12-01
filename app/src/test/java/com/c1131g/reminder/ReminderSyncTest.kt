@@ -130,8 +130,27 @@ class ReminderSyncTest {
         }
     }
 
+    @Test fun largeMediaLibraryUploadsInBoundedBatches() = runBlocking {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val first = database(context)
+        val cloud = FakeCloud()
+        try {
+            repeat(205) { index ->
+                first.dao().upsertMedia(MediaEntity(UUID.randomUUID().toString(), owner, "MOVIE", "Film $index",
+                    updatedAt = "2026-12-01T10:00:00Z"))
+            }
+            ReminderSync.syncDatabase(first, owner, cloud)
+            assertEquals(listOf(100, 100, 5), cloud.mediaBatchSizes)
+            assertEquals(205, cloud.media(owner).size)
+            assertTrue(first.dao().allMedia(owner).none { it.pending })
+        } finally {
+            first.close()
+        }
+    }
+
     private class FakeCloud : ReminderCloud {
         var failWrites = false
+        val mediaBatchSizes = mutableListOf<Int>()
         private val reminders = mutableMapOf<String, RemoteReminder>()
         private val occurrences = mutableMapOf<String, RemoteOccurrence>()
         private val media = mutableMapOf<String, RemoteMedia>()
@@ -154,6 +173,10 @@ class ReminderSyncTest {
             if (failWrites) throw IOException("Offline")
             val old = media[item.id]
             if (old == null || !newerVersion(old.updatedAt, item.updatedAt)) media[item.id] = item
+        }
+        override suspend fun saveMediaBatch(items: List<RemoteMedia>) {
+            mediaBatchSizes.add(items.size)
+            items.forEach { saveMedia(it) }
         }
         override suspend fun settings(ownerId: String) = settings[ownerId]
         override suspend fun saveSettings(item: RemoteSuggestionSettings) {

@@ -36,6 +36,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,9 +66,11 @@ class MainActivity : ComponentActivity() {
     private var loading by mutableStateOf(true)
     private var busy by mutableStateOf(false)
     private var message by mutableStateOf<String?>(null)
+    private var watchOpenRequests by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra(MediaSuggestionAlarms.extraOpenWatch, false)) watchOpenRequests++
         observeSession()
         setContent {
             ReminderTheme {
@@ -76,11 +79,16 @@ class MainActivity : ComponentActivity() {
                         supabase == null -> SetupNeededScreen()
                         loading -> LoadingScreen()
                         signedInUserId == null -> LoginScreen(busy, message, ::signIn)
-                        else -> ReminderHome(signedInUserId.orEmpty(), signedInEmail, busy, message, ::signOut, ::ensureReminderPermissions)
+                        else -> ReminderHome(signedInUserId.orEmpty(), signedInEmail, busy, message, watchOpenRequests, ::signOut, ::ensureReminderPermissions)
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(MediaSuggestionAlarms.extraOpenWatch, false)) watchOpenRequests++
     }
 
     private fun observeSession() {
@@ -98,6 +106,7 @@ class MainActivity : ComponentActivity() {
                         signedInUserId?.let { owner ->
                             getSharedPreferences("reminder-session", MODE_PRIVATE).edit().putString("owner-id", owner).apply()
                             ReminderData.showOwner(this@MainActivity, owner)
+                            MediaData.showOwner(this@MainActivity, owner)
                             ReminderSync.schedulePeriodic(this@MainActivity)
                         }
                         loading = false
@@ -107,6 +116,7 @@ class MainActivity : ComponentActivity() {
                     is SessionStatus.NotAuthenticated -> {
                         getSharedPreferences("reminder-session", MODE_PRIVATE).edit().remove("owner-id").apply()
                         ReminderData.showOwner(this@MainActivity, null)
+                        MediaData.showOwner(this@MainActivity, null)
                         ReminderSync.stop(this@MainActivity)
                         signedInUserId = null
                         signedInEmail = null
@@ -120,6 +130,7 @@ class MainActivity : ComponentActivity() {
                                 .getString("owner-id", null)?.let { owner ->
                                     signedInUserId = owner
                                     ReminderData.showOwner(this@MainActivity, owner)
+                                    MediaData.showOwner(this@MainActivity, owner)
                                     ReminderSync.schedulePeriodic(this@MainActivity)
                                 }
                         }

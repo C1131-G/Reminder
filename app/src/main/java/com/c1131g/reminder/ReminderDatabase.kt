@@ -130,6 +130,9 @@ interface ReminderDao {
     @Query("SELECT * FROM media_items WHERE ownerId = :ownerId")
     suspend fun allMedia(ownerId: String): List<MediaEntity>
 
+    @Query("SELECT * FROM media_items WHERE ownerId = :ownerId AND deletedAt IS NULL ORDER BY title COLLATE NOCASE")
+    fun observeMedia(ownerId: String): Flow<List<MediaEntity>>
+
     @Query("SELECT * FROM media_items WHERE ownerId = :ownerId AND id = :id LIMIT 1")
     suspend fun findMedia(ownerId: String, id: String): MediaEntity?
 
@@ -141,6 +144,9 @@ interface ReminderDao {
 
     @Query("SELECT * FROM suggestion_settings WHERE ownerId = :ownerId LIMIT 1")
     suspend fun settings(ownerId: String): SuggestionSettingsEntity?
+
+    @Query("SELECT * FROM suggestion_settings WHERE ownerId = :ownerId LIMIT 1")
+    fun observeSettings(ownerId: String): Flow<SuggestionSettingsEntity?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSettings(item: SuggestionSettingsEntity)
