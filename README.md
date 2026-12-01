@@ -2,7 +2,11 @@
 
 An Android reminder starter app written in Kotlin and Jetpack Compose.
 
-## Run it
+## Install on your Android phone
+
+Open the latest successful **Reminder Android checks** run under [GitHub Actions](https://github.com/C1131-G/Reminder/actions/workflows/android.yml). Download the `reminder-debug-apk` artifact, unzip it, and install `app-debug.apk` on your phone. Android may ask you to allow installs from the app you used to open the APK. This build is already configured for the same Supabase project as Task; sign in with your Task account.
+
+## Build from source
 
 1. Install Android Studio and use its SDK Manager to install Android SDK Platform 36.
 2. Open this folder in Android Studio.
@@ -44,4 +48,6 @@ The existing Phase 2 JSON files are imported into Room once after sign in. The s
 5. Delete the reminder on phone A, sync both phones, and confirm it disappears from phone B. A due reminder can also be completed to check that its occurrence is saved for later Dashboard history.
 
 GitHub Actions builds the configured APK, runs unit tests that simulate two separate offline devices, and runs a Room persistence test on a CI Android emulator. No emulator installation is needed on your computer.
+
+With one phone, you can still verify the live connection: sign in, turn off the network, add a reminder, close and reopen the app, and confirm it remains visible. Reconnect, tap **Sync now** in Settings, and wait for **Reminders synced**. The two-phone edit and delete check still needs a second signed-in device.
 
