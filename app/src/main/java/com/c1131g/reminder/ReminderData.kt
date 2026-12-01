@@ -159,7 +159,9 @@ object ReminderData {
             val original = before.toItem()
             val due = original.nextDue() ?: return@withTransaction null
             val stamp = Instant.now().toString()
-            val updated = original.copy(snoozedUntilMillis = System.currentTimeMillis() + 15 * 60_000L)
+            val alertMillis = original.alertAt()?.atZone(java.time.ZoneId.systemDefault())?.toInstant()?.toEpochMilli() ?: 0L
+            val base = maxOf(System.currentTimeMillis(), alertMillis)
+            val updated = original.copy(snoozedUntilMillis = base + 15 * 60_000L)
             dao.upsert(updated.toEntity(stamp, before.lastSyncedAt))
             dao.upsertOccurrence(OccurrenceEntity(UUID.randomUUID().toString(), ownerId, id, due.toString(), "SNOOZED", stamp))
             updated

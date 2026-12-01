@@ -12,27 +12,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,10 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
@@ -75,8 +68,8 @@ class MainActivity : ComponentActivity() {
         readFriendCompletion(intent)
         observeSession()
         setContent {
-            ReminderTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            CremTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = Crem.colors.groupedBackground) {
                     when {
                         supabase == null -> SetupNeededScreen()
                         loading -> LoadingScreen()
@@ -211,93 +204,53 @@ class MainActivity : ComponentActivity() {
     }
 }
 @Composable
-private fun ReminderTheme(content: @Composable () -> Unit) {
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val colors =
-        if (dark) {
-            darkColorScheme(primary = Color(0xFF7D7AFF), background = Color.Black, surface = Color(0xFF1C1C1E))
-        } else {
-            lightColorScheme(primary = Color(0xFF5856D6), background = Color(0xFFF2F2F7), surface = Color.White)
-        }
-    MaterialTheme(colorScheme = colors, content = content)
-}
-
-@Composable
 private fun LoginScreen(busy: Boolean, message: String?, onSignIn: (String, String) -> Unit) {
+    val colors = Crem.colors
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     Column(
-        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
+        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Crem", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(16.dp))
-        Text("Welcome back", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
-        Text("Sign in to your private reminders.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(32.dp))
-        AppTextField(email, { email = it }, "Email", KeyboardType.Email)
-        Spacer(Modifier.height(12.dp))
-        AppTextField(password, { password = it }, "Password", KeyboardType.Password, PasswordVisualTransformation())
-        if (message != null) {
-            Spacer(Modifier.height(12.dp))
-            Text(message, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+        Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp))) {
+            Image(painterResource(R.drawable.ic_crem_background), contentDescription = null, modifier = Modifier.fillMaxSize())
+            Image(painterResource(R.drawable.ic_crem_mark), contentDescription = "Crem", modifier = Modifier.fillMaxSize().padding(8.dp))
         }
+        Spacer(Modifier.height(20.dp))
+        Text("Welcome back", style = CremType.largeTitle, color = colors.label)
+        Spacer(Modifier.height(4.dp))
+        Text("Sign in with your Task account to see your reminders.", style = CremType.body, color = colors.secondaryLabel)
+        Spacer(Modifier.height(8.dp))
+        SectionHeader("Account")
+        InsetGroup {
+            TextFieldCell(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
+            CellDivider()
+            TextFieldCell(password, { password = it }, "Password", keyboardType = KeyboardType.Password,
+                visualTransformation = PasswordVisualTransformation())
+        }
+        if (message != null) SectionFooter(message, colors.red)
         Spacer(Modifier.height(24.dp))
-        Button(
-            onClick = { onSignIn(email, password) },
-            enabled = !busy && email.isNotBlank() && password.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-        ) {
-            Text(if (busy) "Signing in…" else "Sign in")
+        PrimaryButton(if (busy) "Signing in…" else "Sign in", enabled = !busy && email.isNotBlank() && password.isNotBlank()) {
+            onSignIn(email, password)
         }
     }
-}
-
-@Composable
-private fun AppTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    keyboardType: KeyboardType,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        visualTransformation = visualTransformation,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            focusedBorderColor = Color.Transparent,
-            unfocusedBorderColor = Color.Transparent,
-        ),
-    )
 }
 
 @Composable
 private fun LoadingScreen() = CenteredMessage("Opening Crem", "Loading your saved session…")
 
 @Composable
-private fun SetupNeededScreen() = CenteredMessage("Crem needs Supabase", "Set the project URL and publishable key in the build environment.")
+private fun SetupNeededScreen() = CenteredMessage("Crem needs Supabase", "Set the project URL and publishable key in the build environment, then rebuild.")
 
 @Composable
 private fun CenteredMessage(title: String, detail: String) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(title, style = CremType.title3, color = Crem.colors.label, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text(detail, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(detail, style = CremType.body, color = Crem.colors.secondaryLabel, textAlign = TextAlign.Center)
     }
 }

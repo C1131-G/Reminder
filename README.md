@@ -29,13 +29,13 @@ Use the publishable key only. Never put a Supabase service role key in an Androi
 
 ## Reminders in this build
 
-Sign in, then use **Add** on Today or Upcoming. Choose Custom, Watch, Friend, or Birthday, add optional notes and comma separated tags, and choose a date and time. Birthday defaults to a yearly reminder at 8 AM. Repeats can be once, daily, weekly, selected weekdays, monthly, or yearly. Today includes overdue reminders until you complete them. You can edit or delete a reminder, complete it, or snooze its alert for 15 minutes.
+Sign in, then tap **+** on Today or Upcoming. Choose Custom, Watch, Friend, or Birthday, add optional notes and comma separated tags, and choose a date and time. Birthday defaults to a yearly reminder at 8 AM. Repeats can be once, daily, weekly, selected weekdays, monthly, or yearly. Today includes overdue reminders until you complete them. You can edit or delete a reminder, complete it, or snooze its alert for 15 minutes.
 
 The app asks for notification permission on Android 13 and newer and opens the Android Alarms and reminders access page when exact scheduling is not allowed. Until exact access is granted, Android may deliver alarms later than the requested time. Alarms are restored after reboot, app update, timezone or clock changes, and sign in.
 
 ## Friends, birthdays, and Dashboard
 
-Choose **Friend** when adding a reminder, enter the friend's name and a call schedule, and optionally add what you want to discuss. Friend reminders default to weekly. When the call is due, tap **Called** or the notification's **Called · add note** action. Save a discussion note after the call, or leave it blank and edit it later from Dashboard. The note is saved with that completed call, so later calls can have their own notes.
+Choose **Friend** when adding a reminder, enter the friend's name and a call schedule, and optionally add what you want to discuss. Friend reminders default to weekly. When the call is due, tap its circle or the notification's **Called · add note** action. Save a discussion note after the call, or leave it blank and edit it later from Dashboard. The note is saved with that completed call, so later calls can have their own notes.
 
 Choose **Birthday**, enter the person's name and birth date, and keep the default 8 AM time or change it. It repeats yearly, including birthdays from years ago. A 29 February birthday falls on 28 February in non-leap years. Dashboard shows the next five birthdays, recent reminder completions, watched titles with ratings and reviews, and recent friend discussions. History remains visible after a reminder is deleted.
 
@@ -49,7 +49,7 @@ The existing Phase 2 JSON files are imported into Room once after sign in. The s
 
 ## Watch Library and daily picks
 
-Use **Watch → Add title** for a movie or a whole series. **Import CSV** accepts a UTF-8 file with `type,title` and optional `tags` headers. Types are `MOVIE` or `SERIES`; quote any title or tag field that contains a comma. Example:
+On **Watch**, tap **+** to add a movie or a whole series. **Import CSV** accepts a UTF-8 file with `type,title` and optional `tags` headers. Types are `MOVIE` or `SERIES`; quote any title or tag field that contains a comma. Example:
 
 ```csv
 type,title,tags

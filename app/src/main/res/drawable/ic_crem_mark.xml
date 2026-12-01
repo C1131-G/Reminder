@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Crem mark for in-app use (sign-in screen), drawn on the gradient tile. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="6"
+        android:pathData="M33.97,35.44 A15,15 0 1,1 33.97,12.56" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.5"
+        android:pathData="M24,16 L24,24 L29.5,26.7" />
+    <path
+        android:fillColor="#FFFF9F0A"
+        android:pathData="M39,24m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>

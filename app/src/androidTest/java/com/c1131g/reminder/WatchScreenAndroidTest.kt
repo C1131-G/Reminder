@@ -1,9 +1,9 @@
 package com.c1131g.reminder
 
 import android.content.Context
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -25,14 +25,14 @@ class WatchScreenAndroidTest {
         val owner = UUID.randomUUID().toString()
         runBlocking { MediaData.showOwner(context, owner) }
         try {
-            compose.setContent { MaterialTheme { WatchScreen(owner, {}) } }
+            compose.setContent { CremTheme { WatchScreen(owner, {}) } }
             compose.onNodeWithText("Add title").performClick()
-            compose.onNodeWithText("Title").performTextInput("Phase Four Film")
+            compose.onNodeWithContentDescription("Title").performTextInput("Phase Four Film")
             compose.onNodeWithText("Save").performClick()
             compose.onNodeWithText("Phase Four Film").assertIsDisplayed()
-            compose.onNodeWithText("Mark watched").performClick()
+            compose.onNodeWithContentDescription("Mark Phase Four Film watched").performClick()
             compose.onNodeWithText("4").performClick()
-            compose.onNodeWithText("Review note (optional)").performTextInput("A good watch")
+            compose.onNodeWithContentDescription("Review note (optional)").performTextInput("A good watch")
             compose.onNodeWithText("Save review").performClick()
             compose.onNodeWithText("Watched").performClick()
             compose.onNodeWithText("A good watch").assertIsDisplayed()

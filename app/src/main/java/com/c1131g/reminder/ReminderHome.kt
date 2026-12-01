@@ -2,20 +2,21 @@ package com.c1131g.reminder
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -23,57 +24,62 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.Snooze
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class Destination(val title: String, val icon: ImageVector, val detail: String)
+private data class Destination(val title: String, val icon: ImageVector, val empty: String)
 
 private val destinations = listOf(
-    Destination("Today", Icons.Outlined.Home, "Your reminders for today will appear here."),
-    Destination("Upcoming", Icons.Outlined.CalendarMonth, "Future reminders will appear here."),
-    Destination("Watch", Icons.Outlined.Movie, "Your movie and series library will appear here."),
-    Destination("Dashboard", Icons.Outlined.Insights, "Your reminder history will appear here."),
-    Destination("Settings", Icons.Outlined.Settings, "Manage your account here."),
+    Destination("Today", Icons.Outlined.Home, "Nothing due today. Tap + to add a reminder."),
+    Destination("Upcoming", Icons.Outlined.CalendarMonth, "Nothing coming up. Tap + to plan a reminder."),
+    Destination("Watch", Icons.Outlined.Movie, ""),
+    Destination("Dashboard", Icons.Outlined.Insights, ""),
+    Destination("Settings", Icons.Outlined.Settings, ""),
 )
+
+/** Completions wait here briefly so they can be undone, and still save if the screen goes away. */
+private val completionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+private const val UNDO_WINDOW_MS = 4_000L
+
+private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
 
 @Composable
 internal fun ReminderHome(
@@ -89,6 +95,7 @@ internal fun ReminderHome(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -96,22 +103,26 @@ internal fun ReminderHome(
                 val json = withContext(Dispatchers.IO) { ReminderExport.create(context, ownerId) }
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
-                        ?: error("Could not open the selected file.")
+                        ?: error("Couldn't open that file. Choose another place to save it.")
                 }
-                exportMessage = "Export saved."
-            } catch (failure: Exception) { exportMessage = failure.message ?: "Export failed." }
+                exportMessage = "Export saved. Keep the file private; it holds your notes."
+            } catch (failure: Exception) { exportMessage = failure.message ?: "Export failed. Try again." }
         }
     }
     val items by ReminderData.items.collectAsState()
     val syncState by ReminderSync.state.collectAsState()
     var selected by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(watchOpenRequests) { if (watchOpenRequests > 0) selected = 2 }
+    BackHandler(enabled = selected != 0) { selected = 0 }
     var editing by remember { mutableStateOf<ReminderItem?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
     var editorError by remember { mutableStateOf<String?>(null) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selected) { actionMessage = null }
     var completingFriend by remember { mutableStateOf<ReminderItem?>(null) }
     var friendError by remember { mutableStateOf<String?>(null) }
+    var watchAddRequests by remember { mutableIntStateOf(0) }
+    val pendingDone = remember { mutableStateMapOf<String, Job>() }
     LaunchedEffect(pendingFriendCompletionId, items) {
         val friend = items.firstOrNull { it.id == pendingFriendCompletionId && it.kind == ReminderKind.FRIEND }
         if (friend != null) {
@@ -119,21 +130,47 @@ internal fun ReminderHome(
             onFriendCompletionHandled()
         }
     }
+
+    fun toggleDone(item: ReminderItem) {
+        if (item.kind == ReminderKind.FRIEND) { friendError = null; completingFriend = item; return }
+        pendingDone.remove(item.id)?.let { it.cancel(); return }
+        pendingDone[item.id] = completionScope.launch {
+            delay(UNDO_WINDOW_MS)
+            try { ReminderData.complete(context.applicationContext, ownerId, item.id); actionMessage = null }
+            catch (error: Exception) { actionMessage = error.message ?: "Couldn't complete this reminder. Try again." }
+            // Only clear our own entry: a quick undo-and-redo may have queued a newer job.
+            finally { if (pendingDone[item.id] === coroutineContext[Job]) pendingDone.remove(item.id) }
+        }
+        scope.launch { snackbar.offerUndo("Completed ${item.displayTitle()}") { pendingDone.remove(item.id)?.cancel() } }
+    }
+
     val today = LocalDate.now()
     val listed = items.mapNotNull { item -> item.nextDue()?.let { item to it } }
         .filter { (_, due) -> if (selected == 0) due.toLocalDate() <= today else due.toLocalDate() > today }
         .sortedBy { (_, due) -> due }
+    val colors = Crem.colors
+
     Scaffold(
+        containerColor = colors.groupedBackground,
+        snackbarHost = { CremSnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                destinations.forEachIndexed { index, destination ->
-                    NavigationBarItem(
-                        selected = selected == index,
-                        onClick = { selected = index },
-                        icon = { Icon(destination.icon, contentDescription = null) },
-                        label = { Text(destination.title, maxLines = 1) },
-                        alwaysShowLabel = true,
-                    )
+            Column {
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
+                NavigationBar(containerColor = colors.cell, tonalElevation = 0.dp) {
+                    destinations.forEachIndexed { index, destination ->
+                        NavigationBarItem(
+                            selected = selected == index,
+                            onClick = { selected = index },
+                            icon = { Icon(destination.icon, contentDescription = null) },
+                            label = { Text(destination.title, style = CremType.caption, maxLines = 1) },
+                            alwaysShowLabel = true,
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = colors.accent, selectedTextColor = colors.accent,
+                                unselectedIconColor = colors.secondaryLabel, unselectedTextColor = colors.secondaryLabel,
+                                indicatorColor = colors.groupedBackground,
+                            ),
+                        )
+                    }
                 }
             }
         },
@@ -141,70 +178,66 @@ internal fun ReminderHome(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding)
                 .then(if (selected == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(horizontal = 20.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(destinations[selected].title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                if (selected < 2) TextButton(onClick = { editing = null; editorError = null; editorOpen = true }) { Text("Add") }
-            }
-            Spacer(Modifier.height(20.dp))
-            if (actionMessage != null) Text(actionMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
-            if (selected == 2) {
-                WatchScreen(ownerId, onEnsurePermissions, Modifier.weight(1f))
-            } else if (selected == 3) {
-                DashboardScreen(ownerId)
-            } else if (selected < 2 && listed.isNotEmpty()) {
-                listed.forEach { (item, due) ->
-                    ReminderCard(
-                        item, due,
-                        onEdit = { editing = item; editorError = null; editorOpen = true },
-                        onComplete = {
-                            if (item.kind == ReminderKind.FRIEND) { friendError = null; completingFriend = item }
-                            else scope.launch {
-                                try { ReminderData.complete(context, ownerId, item.id) }
-                                catch (error: Exception) { actionMessage = error.message ?: "Could not complete this reminder." }
-                            }
-                        },
-                        onSnooze = { scope.launch {
-                            try { ReminderData.snooze(context, ownerId, item.id) }
-                            catch (error: Exception) { actionMessage = error.message ?: "Could not snooze this reminder." }
-                        } },
-                    )
-                    Spacer(Modifier.height(12.dp))
+            LargeTitle(destinations[selected].title, Modifier.padding(top = 12.dp)) {
+                when (selected) {
+                    0, 1 -> TopIconButton(Icons.Rounded.Add, "Add reminder") { editing = null; editorError = null; editorOpen = true }
+                    2 -> TopIconButton(Icons.Rounded.Add, "Add title") { watchAddRequests++ }
                 }
-            } else {
-                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (selected == 4) "Signed in" else "Nothing here yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (selected == 4) email ?: "Your account is ready." else destinations[selected].detail,
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (selected == 4) {
-                            SuggestionTimeSettings(ownerId, onEnsurePermissions)
-                            if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
-                            Text(
-                                when (syncState.stage) {
-                                    SyncStage.WAITING -> "Changes are saved on this phone. Sync is waiting for a connection."
-                                    SyncStage.SYNCING -> "Syncing reminders…"
-                                    SyncStage.SYNCED -> "Reminders synced."
-                                    SyncStage.ERROR -> "Sync could not finish. Changes are saved on this phone and will retry."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            syncState.lastSuccess?.let { stamp ->
-                                val formatted = runCatching {
-                                    DateTimeFormatter.ofPattern("d MMM, h:mm a").withZone(ZoneId.systemDefault())
-                                        .format(Instant.parse(stamp))
-                                }.getOrNull()
-                                if (formatted != null) Text("Last synced $formatted", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (actionMessage != null) SectionFooter(actionMessage.orEmpty(), colors.red)
+            when (selected) {
+                2 -> WatchScreen(ownerId, onEnsurePermissions, Modifier.weight(1f), watchAddRequests, snackbar)
+                3 -> DashboardScreen(ownerId)
+                4 -> SettingsScreen(
+                    email, busy, message, syncState, exportMessage,
+                    onEnsurePermissions = onEnsurePermissions,
+                    onSyncNow = { ReminderSync.schedule(context) },
+                    onExport = { exportLauncher.launch("crem-backup-${LocalDate.now()}.json") },
+                    onSignOut = onSignOut,
+                    ownerId = ownerId,
+                )
+                else -> {
+                    if (listed.isEmpty()) {
+                        Spacer(Modifier.height(16.dp))
+                        InsetGroup { CellRow { Text(destinations[selected].empty, style = CremType.subhead, color = colors.secondaryLabel) } }
+                    } else {
+                        val groups = listed.groupBy { (_, due) ->
+                            val date = due.toLocalDate()
+                            when {
+                                selected == 0 && date < today -> "Overdue"
+                                selected == 0 -> "Today"
+                                date == today.plusDays(1) -> "Tomorrow"
+                                else -> date.format(DateTimeFormatter.ofPattern("EEEE, d MMM"))
                             }
-                            OutlinedButton(onClick = { ReminderSync.schedule(context) }) { Text("Sync now") }
-                            OutlinedButton(onClick = { exportLauncher.launch("crem-backup-${LocalDate.now()}.json") }) { Text("Export my data") }
-                            if (exportMessage != null) Text(exportMessage.orEmpty())
-                            Button(onClick = onSignOut, enabled = !busy) { Text(if (busy) "Signing out…" else "Sign out") }
                         }
+                        groups.forEach { (header, rows) ->
+                            SectionHeader(header)
+                            InsetGroup {
+                                rows.forEachIndexed { index, (item, due) ->
+                                    if (index > 0) CellDivider(startInset = 52.dp)
+                                    ReminderRow(
+                                        item, due,
+                                        pendingDone = item.id in pendingDone,
+                                        onToggle = { toggleDone(item) },
+                                        onEdit = { editing = item; editorError = null; editorOpen = true },
+                                        onSnooze = { scope.launch {
+                                            try {
+                                                ReminderData.snooze(context, ownerId, item.id)
+                                                actionMessage = null
+                                                snackbar.offerUndo("Snoozed ${item.displayTitle()} for 15 minutes") {
+                                                    ReminderData.upsert(context, item)
+                                                }
+                                            } catch (error: Exception) { actionMessage = error.message ?: "Couldn't snooze this reminder. Try again." }
+                                        } },
+                                    )
+                                }
+                            }
+                        }
+                        SectionFooter(if (selected == 0) "Tap the circle when you're done. Tap Undo if you change your mind." else "Tap a reminder to change or delete it.")
                     }
+                    Spacer(Modifier.height(24.dp))
                 }
             }
         }
@@ -218,41 +251,127 @@ internal fun ReminderHome(
                 ReminderData.upsert(context, item)
                 editorOpen = false
                 onEnsurePermissions()
-            } catch (error: Exception) { editorError = error.message ?: "Could not save this reminder." }
+            } catch (error: Exception) { editorError = error.message ?: "Couldn't save this reminder. Try again." }
         } },
         onDelete = { item -> scope.launch {
-            try { ReminderData.delete(context, ownerId, item.id); editorOpen = false }
-            catch (error: Exception) { editorError = error.message ?: "Could not delete this reminder." }
+            try {
+                ReminderData.delete(context, ownerId, item.id)
+                editorOpen = false
+                snackbar.offerUndo("Deleted ${item.displayTitle()}") { ReminderData.upsert(context, item) }
+            } catch (error: Exception) { editorError = error.message ?: "Couldn't delete this reminder. Try again." }
         } },
     )
     completingFriend?.let { friend ->
         FriendCompletionDialog(friend, friendError, onDismiss = { completingFriend = null }, onSave = { note ->
             scope.launch {
                 try { ReminderData.complete(context, ownerId, friend.id, note); completingFriend = null }
-                catch (error: Exception) { friendError = error.message ?: "Could not save this call." }
+                catch (error: Exception) { friendError = error.message ?: "Couldn't save this call. Try again." }
             }
         })
     }
 }
 
 @Composable
-private fun ReminderCard(item: ReminderItem, due: LocalDateTime, onEdit: () -> Unit, onComplete: () -> Unit, onSnooze: () -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(item.displayTitle(), modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            val format = DateTimeFormatter.ofPattern("EEE, d MMM · h:mm a")
-            Text((item.alertAt() ?: due).format(format) + " · " + item.kind.name.lowercase().replaceFirstChar(Char::uppercase), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (item.note.isNotBlank()) Text(item.note, style = MaterialTheme.typography.bodyMedium)
-            if (item.tags.isNotEmpty()) Text(item.tags.joinToString(" · "), color = MaterialTheme.colorScheme.primary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!due.isAfter(LocalDateTime.now())) {
-                    TextButton(onClick = onComplete) { Text(if (item.kind == ReminderKind.FRIEND) "Called" else "Complete") }
-                    TextButton(onClick = onSnooze) { Text("Snooze 15 min") }
-                }
-                TextButton(onClick = onEdit) { Text("Edit") }
+private fun ReminderRow(
+    item: ReminderItem,
+    due: LocalDateTime,
+    pendingDone: Boolean,
+    onToggle: () -> Unit,
+    onEdit: () -> Unit,
+    onSnooze: () -> Unit,
+) {
+    val colors = Crem.colors
+    val isDue = !due.isAfter(LocalDateTime.now())
+    val alert = item.alertAt() ?: due
+    val whenText = if (alert.toLocalDate() == LocalDate.now()) alert.format(timeFormat)
+        else alert.format(DateTimeFormatter.ofPattern("EEE, d MMM · h:mm a"))
+    val kindLabel = kindLabel(item.kind)
+    CellRow(
+        onClick = onEdit,
+        leading = {
+            CompletionCircle(
+                checked = pendingDone, enabled = isDue,
+                description = if (pendingDone) "Undo completing ${item.displayTitle()}" else "Complete ${item.displayTitle()}",
+                onToggle = onToggle,
+            )
+        },
+        trailing = if (due.toLocalDate() <= LocalDate.now() && !pendingDone) ({
+            IconButton(onClick = onSnooze, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Snooze, contentDescription = "Snooze ${item.displayTitle()} for 15 minutes", tint = colors.accent)
+            }
+        }) else null,
+    ) {
+        Text(item.displayTitle(), style = CremType.body, color = if (pendingDone) colors.secondaryLabel else colors.label)
+        Text("$whenText · $kindLabel", style = CremType.subhead,
+            color = if (isDue && due.toLocalDate().isBefore(LocalDate.now())) colors.red else colors.secondaryLabel)
+        if (item.note.isNotBlank()) Text(item.note, style = CremType.footnote, color = colors.secondaryLabel)
+        if (item.tags.isNotEmpty()) Text(item.tags.joinToString(" · "), style = CremType.footnote, color = colors.secondaryLabel)
+    }
+}
+
+private fun kindLabel(kind: ReminderKind) = when (kind) {
+    ReminderKind.CUSTOM -> "Reminder"
+    ReminderKind.WATCH -> "Watch"
+    ReminderKind.FRIEND -> "Friend"
+    ReminderKind.BIRTHDAY -> "Birthday"
+}
+
+@Composable
+private fun SettingsScreen(
+    email: String?,
+    busy: Boolean,
+    message: String?,
+    syncState: SyncState,
+    exportMessage: String?,
+    onEnsurePermissions: () -> Unit,
+    onSyncNow: () -> Unit,
+    onExport: () -> Unit,
+    onSignOut: () -> Unit,
+    ownerId: String,
+) {
+    val colors = Crem.colors
+    SectionHeader("Account")
+    InsetGroup {
+        ValueCell("Signed in as", email ?: "Your account")
+        CellDivider()
+        ActionCell(if (busy) "Signing out…" else "Sign out", color = colors.red, enabled = !busy, onClick = onSignOut)
+    }
+    if (message != null) SectionFooter(message, colors.orange)
+
+    SuggestionTimeSettings(ownerId, onEnsurePermissions)
+
+    SectionHeader("Sync and backup")
+    InsetGroup {
+        CellRow {
+            Text(
+                when (syncState.stage) {
+                    SyncStage.WAITING -> "Waiting for a connection"
+                    SyncStage.SYNCING -> "Syncing…"
+                    SyncStage.SYNCED -> "Up to date"
+                    SyncStage.ERROR -> "Sync didn't finish"
+                },
+                style = CremType.body,
+                color = when (syncState.stage) {
+                    SyncStage.SYNCED -> colors.green
+                    SyncStage.ERROR -> colors.orange
+                    else -> colors.label
+                },
+            )
+            syncState.lastSuccess?.let { stamp ->
+                runCatching {
+                    DateTimeFormatter.ofPattern("d MMM, h:mm a").withZone(ZoneId.systemDefault()).format(Instant.parse(stamp))
+                }.getOrNull()?.let { Text("Last synced $it", style = CremType.subhead, color = colors.secondaryLabel) }
             }
         }
+        CellDivider()
+        ActionCell("Sync now", onClick = onSyncNow)
+        CellDivider()
+        ActionCell("Export my data", onClick = onExport)
     }
+    SectionFooter(exportMessage ?: if (syncState.stage == SyncStage.ERROR)
+        "Your changes are safe on this phone. Check your connection; sync will retry on its own."
+        else "Changes save on this phone first and sync on their own. Export saves a private JSON copy.")
+    Spacer(Modifier.height(32.dp))
 }
 
 @Composable
@@ -265,6 +384,7 @@ private fun ReminderEditor(
     onDelete: (ReminderItem) -> Unit,
 ) {
     val context = LocalContext.current
+    val colors = Crem.colors
     var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
     var note by remember(existing) { mutableStateOf(existing?.note ?: "") }
     var tagText by remember(existing) { mutableStateOf(existing?.tags?.joinToString(", ") ?: "") }
@@ -273,66 +393,99 @@ private fun ReminderEditor(
     var date by remember(existing) { mutableStateOf(existing?.startDate ?: LocalDate.now()) }
     var time by remember(existing) { mutableStateOf(existing?.time ?: LocalTime.of(8, 0)) }
     var mask by remember(existing) { mutableIntStateOf(existing?.weekdayMask ?: 0) }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (existing == null) "New reminder" else "Edit reminder", style = MaterialTheme.typography.headlineSmall)
-                OutlinedTextField(title, { title = it }, label = { Text(when (kind) {
-                    ReminderKind.FRIEND -> "Friend's name"
-                    ReminderKind.BIRTHDAY -> "Person's name"
-                    else -> "Title"
-                }) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Type", style = MaterialTheme.typography.titleSmall)
-                ReminderChoices(ReminderKind.entries.toList(), kind, { chosen ->
-                    kind = chosen
-                    if (chosen == ReminderKind.BIRTHDAY) { repeat = RepeatRule.YEARLY; if (existing == null) time = LocalTime.of(8, 0) }
-                    if (chosen == ReminderKind.FRIEND && existing == null && repeat == RepeatRule.ONCE) repeat = RepeatRule.WEEKLY
-                }, label = { it.name.lowercase().replaceFirstChar(Char::uppercase) })
-                OutlinedTextField(note, { note = it }, label = { Text(if (kind == ReminderKind.FRIEND) "What to talk about (optional)" else "Note (optional)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(tagText, { tagText = it }, label = { Text("Tags, separated by commas") }, modifier = Modifier.fillMaxWidth())
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        DatePickerDialog(context, { _, year, month, day -> date = LocalDate.of(year, month + 1, day) }, date.year, date.monthValue - 1, date.dayOfMonth).show()
-                    }, modifier = Modifier.semantics { contentDescription = "${if (kind == ReminderKind.BIRTHDAY) "Birthday" else "Reminder"} date, ${date.format(DateTimeFormatter.ofPattern("d MMMM uuuu"))}" }) { Text(date.toString()) }
-                    OutlinedButton(onClick = {
-                        TimePickerDialog(context, { _, hour, minute -> time = LocalTime.of(hour, minute) }, time.hour, time.minute, false).show()
-                    }, modifier = Modifier.semantics { contentDescription = "Reminder time, ${time.format(DateTimeFormatter.ofPattern("h:mm a"))}" }) { Text(time.format(DateTimeFormatter.ofPattern("h:mm a"))) }
-                }
-                Text("Repeat", style = MaterialTheme.typography.titleSmall)
-                if (kind == ReminderKind.BIRTHDAY) Text("Every year at the selected time")
-                else ReminderChoices(RepeatRule.entries.toList(), repeat, { repeat = it }, label = { it.name.lowercase().replaceFirstChar(Char::uppercase) })
-                if (repeat == RepeatRule.WEEKDAYS) {
-                    Text("Days", style = MaterialTheme.typography.titleSmall)
-                    ReminderChoices(DayOfWeek.entries.toList(), null, { day -> mask = mask xor (1 shl (day.value - 1)) }, { it.name.take(3) }) { day -> mask and (1 shl (day.value - 1)) != 0 }
-                }
-                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    if (existing != null) TextButton(onClick = { onDelete(existing) }) { Text("Delete") }
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Button(
-                        enabled = title.isNotBlank() && (repeat != RepeatRule.WEEKDAYS || mask != 0),
-                        onClick = {
-                            onSave(ReminderItem(
-                                id = existing?.id ?: UUID.randomUUID().toString(), ownerId = ownerId,
-                                title = title.trim(), kind = kind, note = note.trim(),
-                                tags = tagText.split(',').map(String::trim).filter(String::isNotEmpty).distinct(),
-                                startDate = date, time = time, repeat = repeat, weekdayMask = mask,
-                                completedThrough = existing?.completedThrough, snoozedUntilMillis = null,
-                            ))
-                        },
-                    ) { Text("Save") }
+    val canSave = title.isNotBlank() && (repeat != RepeatRule.WEEKDAYS || mask != 0)
+    val kinds = ReminderKind.entries.toList()
+
+    EditSheet(
+        title = if (existing == null) "New reminder" else "Edit reminder",
+        confirmText = "Save",
+        confirmEnabled = canSave,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onSave(ReminderItem(
+                id = existing?.id ?: UUID.randomUUID().toString(), ownerId = ownerId,
+                title = title.trim(), kind = kind, note = note.trim(),
+                tags = tagText.split(',').map(String::trim).filter(String::isNotEmpty).distinct(),
+                startDate = date, time = time, repeat = repeat, weekdayMask = mask,
+                completedThrough = existing?.completedThrough, snoozedUntilMillis = null,
+            ))
+        },
+    ) {
+        Spacer(Modifier.height(8.dp))
+        SegmentedControl(kinds.map(::kindLabel), kinds.indexOf(kind), { index ->
+            val chosen = kinds[index]
+            kind = chosen
+            if (chosen == ReminderKind.BIRTHDAY) { repeat = RepeatRule.YEARLY; if (existing == null) time = LocalTime.of(8, 0) }
+            if (chosen == ReminderKind.FRIEND && existing == null && repeat == RepeatRule.ONCE) repeat = RepeatRule.WEEKLY
+        })
+        Spacer(Modifier.height(16.dp))
+        InsetGroup {
+            TextFieldCell(title, { title = it }, when (kind) {
+                ReminderKind.FRIEND -> "Friend's name"
+                ReminderKind.BIRTHDAY -> "Person's name"
+                else -> "Title"
+            })
+            CellDivider()
+            TextFieldCell(note, { note = it }, if (kind == ReminderKind.FRIEND) "What to talk about (optional)" else "Note (optional)", singleLine = false)
+            CellDivider()
+            TextFieldCell(tagText, { tagText = it }, "Tags, separated by commas")
+        }
+
+        SectionHeader(if (kind == ReminderKind.BIRTHDAY) "Birthday" else "When")
+        InsetGroup {
+            ValueCell(
+                label = if (kind == ReminderKind.BIRTHDAY) "Date of birth" else "Date",
+                value = date.format(DateTimeFormatter.ofPattern("EEE, d MMM uuuu")),
+                onClick = {
+                    DatePickerDialog(context, { _, year, month, day -> date = LocalDate.of(year, month + 1, day) },
+                        date.year, date.monthValue - 1, date.dayOfMonth).show()
+                },
+                valueDescription = "${if (kind == ReminderKind.BIRTHDAY) "Birthday" else "Reminder"} date, ${date.format(DateTimeFormatter.ofPattern("d MMMM uuuu"))}",
+            )
+            CellDivider()
+            ValueCell(
+                label = "Time",
+                value = time.format(timeFormat),
+                onClick = { TimePickerDialog(context, { _, hour, minute -> time = LocalTime.of(hour, minute) }, time.hour, time.minute, false).show() },
+                valueDescription = "Reminder time, ${time.format(timeFormat)}",
+            )
+        }
+
+        SectionHeader("Repeat")
+        if (kind == ReminderKind.BIRTHDAY) {
+            InsetGroup { ValueCell("Repeats", "Every year") }
+            SectionFooter("Birthdays repeat every year. A 29 February birthday falls on 28 February in other years.")
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RepeatRule.entries.forEach { rule -> ChoicePill(repeatLabel(rule), repeat == rule) { repeat = rule } }
+            }
+            Reveal(repeat == RepeatRule.WEEKDAYS) {
+                Column {
+                    SectionHeader("Days")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DayOfWeek.entries.forEach { day ->
+                            val bit = 1 shl (day.value - 1)
+                            ChoicePill(day.name.take(3).lowercase().replaceFirstChar(Char::uppercase), mask and bit != 0) { mask = mask xor bit }
+                        }
+                    }
+                    if (mask == 0) SectionFooter("Pick at least one day.")
                 }
             }
+        }
+
+        if (error != null) SectionFooter(error, colors.red)
+        if (existing != null) {
+            Spacer(Modifier.height(24.dp))
+            InsetGroup { ActionCell("Delete reminder", color = colors.red) { onDelete(existing) } }
         }
     }
 }
 
-@Composable
-private fun <T> ReminderChoices(
-    choices: List<T>, selected: T?, onSelect: (T) -> Unit, label: (T) -> String,
-    isSelected: (T) -> Boolean = { it == selected },
-) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        choices.forEach { choice -> FilterChip(selected = isSelected(choice), onClick = { onSelect(choice) }, label = { Text(label(choice)) }) }
-    }
+private fun repeatLabel(rule: RepeatRule): String = when (rule) {
+    RepeatRule.ONCE -> "Once"
+    RepeatRule.DAILY -> "Every day"
+    RepeatRule.WEEKLY -> "Every week"
+    RepeatRule.WEEKDAYS -> "Chosen days"
+    RepeatRule.MONTHLY -> "Every month"
+    RepeatRule.YEARLY -> "Every year"
 }
