@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val releaseStorePath = System.getenv("REMINDER_RELEASE_STORE_FILE")
+val releaseStorePassword = System.getenv("REMINDER_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("REMINDER_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("REMINDER_RELEASE_KEY_PASSWORD")
+val releaseSigningReady = listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.c1131g.reminder"
     compileSdk = 36
@@ -14,8 +20,8 @@ android {
         applicationId = "com.c1131g.reminder"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SUPABASE_URL", "\"${System.getenv("REMINDER_SUPABASE_URL") ?: ""}\"")
         buildConfigField(
@@ -25,8 +31,20 @@ android {
         )
     }
 
+    if (releaseSigningReady) {
+        signingConfigs {
+            create("cremRelease") {
+                storeFile = file(requireNotNull(releaseStorePath))
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseSigningReady) signingConfig = signingConfigs.getByName("cremRelease")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
