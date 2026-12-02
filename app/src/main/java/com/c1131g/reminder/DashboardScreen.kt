@@ -65,7 +65,7 @@ internal fun DashboardScreen(ownerId: String) {
             Text(occurrence.discussionNote.ifBlank { "No note yet" }, style = CremType.subhead, color = colors.secondaryLabel)
         }
     }
-    Spacer(Modifier.height(32.dp))
+    Spacer(Modifier.height(TabBarInset))
 
     editingNote?.let { occurrence ->
         DiscussionNoteSheet(

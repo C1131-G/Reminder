@@ -2,6 +2,10 @@ package com.c1131g.reminder
 
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.material3.Surface
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -196,11 +200,15 @@ fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
 
 // ---- Screen structure ----
 
+/** An iOS-style header: actions sit top-right like a navigation bar, then the large title and an optional subtitle. */
 @Composable
-fun LargeTitle(title: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = CremType.largeTitle, color = Crem.colors.label, modifier = Modifier.weight(1f))
-        actions()
+fun LargeTitle(title: String, modifier: Modifier = Modifier, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    Column(modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            actions()
+        }
+        Text(title, style = CremType.largeTitle, color = Crem.colors.label)
+        if (subtitle != null) Text(subtitle, style = CremType.subhead, color = Crem.colors.secondaryLabel)
     }
 }
 
@@ -212,9 +220,11 @@ fun TopIconButton(icon: ImageVector, description: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun SectionHeader(text: String) {
-    Text(text, style = CremType.footnote, color = Crem.colors.secondaryLabel,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp))
+fun SectionHeader(text: String, trailing: String? = null) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+        Text(text, style = CremType.headline, color = Crem.colors.label, modifier = Modifier.weight(1f))
+        if (trailing != null) Text(trailing, style = CremType.footnote, color = Crem.colors.secondaryLabel)
+    }
 }
 
 @Composable
@@ -316,7 +326,7 @@ fun TextFieldCell(
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
-        modifier.fillMaxWidth().height(52.dp).pressScale(source).clip(RoundedCornerShape(14.dp))
+        modifier.fillMaxWidth().height(52.dp).pressScale(source).clip(CircleShape)
             .background(if (enabled) Crem.colors.accent else Crem.colors.fill)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -443,5 +453,46 @@ fun CremSnackbarHost(state: SnackbarHostState) {
     SnackbarHost(state) { data ->
         Snackbar(data, shape = RoundedCornerShape(14.dp), containerColor = colors.label,
             contentColor = colors.groupedBackground, actionColor = colors.accent)
+    }
+}
+
+/** A floating glass pill tab bar: a soft accent lens glides to the selected tab. */
+@Composable
+fun GlassTabBar(titles: List<String>, icons: List<ImageVector>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val colors = Crem.colors
+    val haptics = LocalHapticFeedback.current
+    val dark = isSystemInDarkTheme()
+    Surface(
+        modifier = modifier
+            .shadow(18.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .border(0.5.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.7f), CircleShape),
+        shape = CircleShape,
+        color = colors.cell.copy(alpha = if (dark) 0.86f else 0.9f),
+    ) {
+        BoxWithConstraints(Modifier.padding(5.dp).height(58.dp)) {
+            val itemWidth = maxWidth / titles.size
+            val lens by animateDpAsState(itemWidth * selected, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow), label = "tabLens")
+            Box(Modifier.offset(x = lens).width(itemWidth).fillMaxHeight().clip(CircleShape).background(colors.accent.copy(alpha = 0.12f)))
+            Row(Modifier.fillMaxSize()) {
+                titles.forEachIndexed { index, title ->
+                    val isSelected = index == selected
+                    val tint by animateColorAsState(if (isSelected) colors.accent else colors.secondaryLabel, cremSpring(), label = "tabTint")
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) {
+                                if (!isSelected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onSelect(index)
+                            }
+                            .semantics { contentDescription = title },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(icons[index], contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                        Text(title, style = CremType.caption.copy(fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium),
+                            color = tint, maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }

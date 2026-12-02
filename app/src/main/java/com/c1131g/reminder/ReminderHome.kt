@@ -28,9 +28,6 @@ import androidx.compose.material.icons.outlined.Snooze
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -45,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +76,16 @@ private val destinations = listOf(
 /** Completions wait here briefly so they can be undone, and still save if the screen goes away. */
 private val completionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 private const val UNDO_WINDOW_MS = 4_000L
+
+/** Room kept clear under the floating tab bar so the last row can scroll above it. */
+internal val TabBarInset = 96.dp
+
+private fun greeting(now: LocalTime): String = when (now.hour) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    in 17..21 -> "Good evening"
+    else -> "Good night"
+}
 
 private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
 
@@ -149,38 +157,25 @@ internal fun ReminderHome(
         .filter { (_, due) -> if (selected == 0) due.toLocalDate() <= today else due.toLocalDate() > today }
         .sortedBy { (_, due) -> due }
     val colors = Crem.colors
+    val subtitles = listOf(
+        "${greeting(LocalTime.now())} · ${today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM"))}",
+        "What's coming up.",
+        "Pick something to watch tonight.",
+        "What you showed up for, at a glance.",
+        "Your space, your records.",
+    )
 
     Scaffold(
         containerColor = colors.groupedBackground,
-        snackbarHost = { CremSnackbarHost(snackbar) },
-        bottomBar = {
-            Column {
-                Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
-                NavigationBar(containerColor = colors.cell, tonalElevation = 0.dp) {
-                    destinations.forEachIndexed { index, destination ->
-                        NavigationBarItem(
-                            selected = selected == index,
-                            onClick = { selected = index },
-                            icon = { Icon(destination.icon, contentDescription = null) },
-                            label = { Text(destination.title, style = CremType.caption, maxLines = 1) },
-                            alwaysShowLabel = true,
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.accent, selectedTextColor = colors.accent,
-                                unselectedIconColor = colors.secondaryLabel, unselectedTextColor = colors.secondaryLabel,
-                                indicatorColor = colors.groupedBackground,
-                            ),
-                        )
-                    }
-                }
-            }
-        },
+        snackbarHost = { Box(Modifier.padding(bottom = TabBarInset)) { CremSnackbarHost(snackbar) } },
     ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding)
+            modifier = Modifier.fillMaxSize()
                 .then(if (selected == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                 .padding(horizontal = 20.dp),
         ) {
-            LargeTitle(destinations[selected].title, Modifier.padding(top = 12.dp)) {
+            LargeTitle(destinations[selected].title, subtitle = subtitles[selected]) {
                 when (selected) {
                     0, 1 -> TopIconButton(Icons.Rounded.Add, "Add reminder") { editing = null; editorError = null; editorOpen = true }
                     2 -> TopIconButton(Icons.Rounded.Add, "Add title") { watchAddRequests++ }
@@ -237,9 +232,14 @@ internal fun ReminderHome(
                         }
                         SectionFooter(if (selected == 0) "Tap the circle when you're done. Tap Undo if you change your mind." else "Tap a reminder to change or delete it.")
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(TabBarInset))
                 }
             }
+        }
+        GlassTabBar(
+            titles = destinations.map { it.title }, icons = destinations.map { it.icon }, selected = selected, onSelect = { selected = it },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 10.dp).fillMaxWidth(),
+        )
         }
     }
     if (editorOpen) ReminderEditor(
@@ -382,7 +382,7 @@ private fun SettingsScreen(
         ActionCell("Delete all Crem data", color = colors.red, enabled = !busy && !deleting) { deleteError = null; confirmDelete = true }
     }
     SectionFooter("Deletes your reminders, history and watch list from this phone and Supabase. Your sign-in account stays available.")
-    Spacer(Modifier.height(32.dp))
+    Spacer(Modifier.height(TabBarInset))
 
     if (confirmDelete) DeleteDataSheet(
         deleting = deleting,
