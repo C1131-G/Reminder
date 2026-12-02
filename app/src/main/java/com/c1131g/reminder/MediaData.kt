@@ -27,8 +27,8 @@ data class DailySuggestion(val date: LocalDate, val item: MediaEntity)
 fun suggestionType(date: LocalDate): String =
     if (date.dayOfWeek in setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)) "SERIES" else "MOVIE"
 
-fun pickUnwatched(items: List<MediaEntity>, type: String, random: Random): MediaEntity? {
-    val candidates = items.filter { it.deletedAt == null && it.watchedAt == null && it.mediaType == type }
+fun pickUnwatched(items: List<MediaEntity>, type: String, random: Random, excluding: String? = null): MediaEntity? {
+    val candidates = items.filter { it.deletedAt == null && it.watchedAt == null && it.mediaType == type && it.id != excluding }
     val leastShown = candidates.minOfOrNull(MediaEntity::suggestionCycle) ?: return null
     return candidates.filter { it.suggestionCycle == leastShown }.random(random)
 }
@@ -174,15 +174,20 @@ object MediaData {
         ReminderSync.schedule(context)
     }
 
-    suspend fun suggestToday(context: Context, ownerId: String, date: LocalDate = LocalDate.now(), random: Random = Random.Default): MediaEntity? = pickMutex.withLock {
+    suspend fun suggestToday(context: Context, ownerId: String, date: LocalDate = LocalDate.now(), random: Random = Random.Default, another: Boolean = false): MediaEntity? = pickMutex.withLock {
         val db = ReminderDatabase.get(context)
         val pref = preferences(context)
+        var current: String? = null
         if (pref.getString("date-$ownerId", null) == date.toString()) {
             val existing = pref.getString("id-$ownerId", null)?.let { db.dao().findMedia(ownerId, it) }
-            if (existing != null && existing.deletedAt == null && existing.watchedAt == null) return@withLock existing
+            if (existing != null && existing.deletedAt == null && existing.watchedAt == null) {
+                // A repeat call keeps today's pick; "pick another" swaps it for a different title.
+                if (!another) return@withLock existing
+                current = existing.id
+            }
         }
         val chosen = db.withTransaction {
-            val selection = pickUnwatched(db.dao().allMedia(ownerId), suggestionType(date), random) ?: return@withTransaction null
+            val selection = pickUnwatched(db.dao().allMedia(ownerId), suggestionType(date), random, excluding = current) ?: return@withTransaction null
             db.dao().upsertMedia(selection.copy(suggestionCycle = selection.suggestionCycle + 1,
                 updatedAt = Instant.now().toString(), pending = true))
             selection.copy(suggestionCycle = selection.suggestionCycle + 1)

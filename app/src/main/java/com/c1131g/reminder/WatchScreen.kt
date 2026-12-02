@@ -107,11 +107,15 @@ internal fun WatchScreen(
                     label = pickLabel,
                     pick = todaySuggestion?.item,
                     onWatched = { todaySuggestion?.item?.let { reviewing = it } },
-                    onSuggest = {
+                    onSuggest = { another ->
                         scope.launch {
-                            val chosen = MediaData.suggestToday(context, ownerId)
-                            if (chosen == null) show("Add an unwatched ${suggestionType(LocalDate.now()).lowercase()} first.", isError = true)
-                            else show("Picked ${chosen.title}.")
+                            val chosen = MediaData.suggestToday(context, ownerId, another = another)
+                            val kind = suggestionType(LocalDate.now()).lowercase()
+                            when {
+                                chosen == null && another -> show("No other unwatched $kind to pick. Add one first.", isError = true)
+                                chosen == null -> show("Add an unwatched $kind first.", isError = true)
+                                else -> show("Picked ${chosen.title}.")
+                            }
                         }
                         onEnsurePermissions()
                     },
@@ -217,7 +221,7 @@ internal fun WatchScreen(
 
 /** Today's pick as a hero card: the one thing to watch tonight, with one clear action. */
 @Composable
-private fun PickCard(label: String, pick: MediaEntity?, onWatched: () -> Unit, onSuggest: () -> Unit) {
+private fun PickCard(label: String, pick: MediaEntity?, onWatched: () -> Unit, onSuggest: (another: Boolean) -> Unit) {
     val colors = Crem.colors
     Column(
         Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
@@ -231,11 +235,12 @@ private fun PickCard(label: String, pick: MediaEntity?, onWatched: () -> Unit, o
             Text((listOf(typeLabel(pick.mediaType)) + tags).joinToString(" · "), style = CremType.subhead, color = colors.secondaryLabel)
             Spacer(Modifier.height(16.dp))
             PrimaryButton("Mark watched", onClick = onWatched)
+            ActionCell("Pick another") { onSuggest(true) }
         } else {
             Text("Nothing picked yet", style = CremType.title3, color = colors.label)
             Text("Get tonight's suggestion from your unwatched list.", style = CremType.subhead, color = colors.secondaryLabel)
             Spacer(Modifier.height(16.dp))
-            PrimaryButton("Suggest now", onClick = onSuggest)
+            PrimaryButton("Suggest now") { onSuggest(false) }
         }
     }
 }
