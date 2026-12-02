@@ -39,7 +39,11 @@ Choose **Friend** when adding a reminder, enter the friend's name and a call sch
 
 Choose **Birthday**, enter the person's name and birth date, and keep the default 8 AM time or change it. It repeats yearly, including birthdays from years ago. A 29 February birthday falls on 28 February in non-leap years. Dashboard shows the next five birthdays, recent reminder completions, watched titles with ratings and reviews, and recent friend discussions. History remains visible after a reminder is deleted.
 
-In **Settings**, tap **Export my data** to save a JSON snapshot through Android's file picker. It contains reminders, completion and discussion history, media titles, ratings, reviews, and suggestion times for the signed-in account, including offline changes waiting to sync. The file is a readable backup; this version does not import JSON. Keep the exported file private because it contains personal notes.
+In **Settings**, tap **Export all data** to save a JSON file through Android's file picker. It holds every reminder, completion and discussion entry, watch title with its rating and review, and your suggestion times for the signed-in account, including offline changes waiting to sync. Keep the file private because it contains personal notes.
+
+Tap **Import data** and choose an export to bring it into the signed-in account. Import never deletes anything: a record already on the phone that is as new or newer stays as it is, and everything imported uploads on the next sync. Records from a different account, as after switching to a new Supabase project, get new ids derived from the old ones, so importing the same file twice updates rather than duplicates. Crem refuses files that aren't Crem exports, exports made by an older Crem before import existed (export again from the current app), and exports from a newer Crem. The **Cloud** row shows the Supabase project ref this build is connected to.
+
+To move to a new Supabase project: export on the old build, apply the Reminder SQL to the new project, install a build pointed at it, sign in, then import the file.
 
 ## Private sync and history
 

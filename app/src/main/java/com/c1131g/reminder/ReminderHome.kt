@@ -117,6 +117,27 @@ internal fun ReminderHome(
             } catch (failure: Exception) { exportMessage = failure.message ?: "Export failed. Try again." }
         }
     }
+    var importing by remember { mutableStateOf(false) }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            importing = true
+            exportMessage = try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                        ?: error("Couldn't open that file.")
+                }
+                val summary = withContext(Dispatchers.IO) { ReminderExport.import(context, ownerId, text) }
+                ReminderSync.schedule(context)
+                if (summary.total == 0) "Nothing new to import. Everything in that file is already here."
+                else "Imported ${summary.reminders} reminders, ${summary.history} history entries and ${summary.titles} titles. " +
+                    "They upload on the next sync."
+            } catch (failure: ImportException) {
+                failure.message
+            } catch (_: Exception) {
+                "Couldn't read that file. Choose a Crem export and try again."
+            } finally { importing = false }
+        }
+    }
     val items by ReminderData.items.collectAsState()
     val syncState by ReminderSync.state.collectAsState()
     var selected by rememberSaveable { mutableIntStateOf(0) }
@@ -186,10 +207,11 @@ internal fun ReminderHome(
                 2 -> WatchScreen(ownerId, onEnsurePermissions, Modifier.weight(1f), watchAddRequests, snackbar)
                 3 -> DashboardScreen(ownerId)
                 4 -> SettingsScreen(
-                    email, busy, message, syncState, exportMessage,
+                    email, busy || importing, message, syncState, exportMessage,
                     onEnsurePermissions = onEnsurePermissions,
                     onSyncNow = { ReminderSync.schedule(context) },
                     onExport = { exportLauncher.launch("crem-backup-${LocalDate.now()}.json") },
+                    onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                     onSignOut = onSignOut,
                     ownerId = ownerId,
                 )
@@ -326,6 +348,7 @@ private fun SettingsScreen(
     onEnsurePermissions: () -> Unit,
     onSyncNow: () -> Unit,
     onExport: () -> Unit,
+    onImport: () -> Unit,
     onSignOut: () -> Unit,
     ownerId: String,
 ) {
@@ -363,11 +386,16 @@ private fun SettingsScreen(
         CellDivider()
         ActionCell("Sync now", onClick = onSyncNow)
         CellDivider()
-        ActionCell("Export my data", onClick = onExport)
+        ActionCell("Export all data", enabled = !busy, onClick = onExport)
+        CellDivider()
+        ActionCell("Import data", enabled = !busy, onClick = onImport)
+        CellDivider()
+        ValueCell("Cloud", cloudProject())
     }
     SectionFooter(exportMessage ?: if (syncState.stage == SyncStage.ERROR)
         "Your changes are safe on this phone. Check your connection; sync will retry on its own."
-        else "Changes save on this phone first and sync on their own. Export saves a private JSON copy.")
+        else "Export saves everything, including unsynced changes, as a private JSON file. Import adds a file's records " +
+            "to this account and uploads them, so you can move to a new Supabase project. Anything here that's newer stays.")
 
     SuggestionTimeSettings(ownerId, onEnsurePermissions)
 
@@ -403,6 +431,10 @@ private fun SettingsScreen(
         },
     )
 }
+
+/** The Supabase project this build talks to, e.g. "lmgoabswgeugwmjvtpoz", so a switch is easy to confirm. */
+internal fun cloudProject(url: String = BuildConfig.SUPABASE_URL): String =
+    url.substringAfter("://").substringBefore('/').substringBefore(".supabase.co").ifBlank { "Not set" }
 
 @Composable
 private fun DeleteDataSheet(deleting: Boolean, error: String?, onDismiss: () -> Unit, onConfirm: () -> Unit) {

@@ -17,6 +17,10 @@ import java.time.LocalTime
 import java.util.UUID
 
 /** Room is the offline source of truth. A legacy JSON file is imported once per owner. */
+/** Completed and missed rows get one id per reminder and due time, so two devices agree on it. */
+internal fun occurrenceId(action: String, ownerId: String, reminderId: String, due: LocalDateTime): String =
+    UUID.nameUUIDFromBytes("$action:$ownerId:$reminderId:$due".toByteArray(Charsets.UTF_8)).toString()
+
 object ReminderData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var observer: Job? = null
@@ -27,9 +31,6 @@ object ReminderData {
     val occurrences = mutableOccurrences.asStateFlow()
     private val mutableHistoryItems = MutableStateFlow<List<ReminderEntity>>(emptyList())
     val historyItems = mutableHistoryItems.asStateFlow()
-
-    private fun occurrenceId(action: String, ownerId: String, reminderId: String, due: LocalDateTime): String =
-        UUID.nameUUIDFromBytes("$action:$ownerId:$reminderId:$due".toByteArray(Charsets.UTF_8)).toString()
 
     suspend fun showOwner(context: Context, ownerId: String?) {
         val previous = visibleOwner
