@@ -330,17 +330,14 @@ private fun SettingsScreen(
     ownerId: String,
 ) {
     val colors = Crem.colors
-    SectionHeader("Account")
-    InsetGroup {
-        ValueCell("Signed in as", email ?: "Your account")
-        CellDivider()
-        ActionCell(if (busy) "Signing out…" else "Sign out", color = colors.red, enabled = !busy, onClick = onSignOut)
-    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
     if (message != null) SectionFooter(message, colors.orange)
 
-    SuggestionTimeSettings(ownerId, onEnsurePermissions)
-
-    SectionHeader("Sync and backup")
+    SectionHeader("Your data")
     InsetGroup {
         CellRow {
             Text(
@@ -371,7 +368,59 @@ private fun SettingsScreen(
     SectionFooter(exportMessage ?: if (syncState.stage == SyncStage.ERROR)
         "Your changes are safe on this phone. Check your connection; sync will retry on its own."
         else "Changes save on this phone first and sync on their own. Export saves a private JSON copy.")
+
+    SuggestionTimeSettings(ownerId, onEnsurePermissions)
+
+    AppUpdateSection()
+
+    SectionHeader("Account")
+    InsetGroup {
+        ValueCell("Signed in as", email ?: "Your account")
+        CellDivider()
+        ActionCell(if (busy) "Signing out…" else "Sign out", enabled = !busy, onClick = onSignOut)
+        CellDivider()
+        ActionCell("Delete all Crem data", color = colors.red, enabled = !busy && !deleting) { deleteError = null; confirmDelete = true }
+    }
+    SectionFooter("Deletes your reminders, history and watch list from this phone and Supabase. Your sign-in account stays available.")
     Spacer(Modifier.height(32.dp))
+
+    if (confirmDelete) DeleteDataSheet(
+        deleting = deleting,
+        error = deleteError,
+        onDismiss = { if (!deleting) confirmDelete = false },
+        onConfirm = {
+            deleting = true
+            deleteError = null
+            scope.launch {
+                try {
+                    val client = (context.applicationContext as ReminderApplication).supabase ?: error("Crem isn't connected to Supabase.")
+                    ReminderData.deleteAll(context, ownerId, SupabaseReminderCloud(client))
+                    confirmDelete = false
+                } catch (failure: Exception) {
+                    deleteError = "Nothing was deleted. Check your connection and try again."
+                } finally { deleting = false }
+            }
+        },
+    )
+}
+
+@Composable
+private fun DeleteDataSheet(deleting: Boolean, error: String?, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    EditSheet(
+        title = "Delete all Crem data?",
+        confirmText = if (deleting) "Deleting…" else "Delete data",
+        confirmEnabled = typed == "DELETE" && !deleting,
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+    ) {
+        SectionHeader("Type DELETE to confirm")
+        InsetGroup { TextFieldCell(typed, { typed = it }, "DELETE") }
+        SectionFooter(
+            error ?: "This removes your reminders, history and watch list. It can't be undone. Export first if you want a copy.",
+            if (error != null) Crem.colors.red else Crem.colors.secondaryLabel,
+        )
+    }
 }
 
 @Composable

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Column
@@ -209,19 +210,22 @@ private fun LoginScreen(busy: Boolean, message: String?, onSignIn: (String, Stri
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     Column(
-        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 32.dp),
+        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 32.dp).widthIn(max = 480.dp),
         verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp))) {
+        Box(Modifier.size(80.dp).clip(RoundedCornerShape(18.dp))) {
             Image(painterResource(R.drawable.ic_crem_background), contentDescription = null, modifier = Modifier.fillMaxSize())
-            Image(painterResource(R.drawable.ic_crem_mark), contentDescription = "Crem", modifier = Modifier.fillMaxSize().padding(8.dp))
+            Image(painterResource(R.drawable.ic_crem_mark), contentDescription = "Crem", modifier = Modifier.fillMaxSize().padding(10.dp))
         }
-        Spacer(Modifier.height(20.dp))
-        Text("Welcome back", style = CremType.largeTitle, color = colors.label)
-        Spacer(Modifier.height(4.dp))
-        Text("Sign in with your Task account to see your reminders.", style = CremType.body, color = colors.secondaryLabel)
-        Spacer(Modifier.height(8.dp))
-        SectionHeader("Account")
+        Spacer(Modifier.height(12.dp))
+        Text("Crem", style = CremType.headline, color = colors.accent)
+        Spacer(Modifier.height(16.dp))
+        Text("Welcome back", style = CremType.largeTitle, color = colors.label, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text("Sign in to your private space.", style = CremType.body, color = colors.secondaryLabel, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(32.dp))
         InsetGroup {
             TextFieldCell(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
             CellDivider()

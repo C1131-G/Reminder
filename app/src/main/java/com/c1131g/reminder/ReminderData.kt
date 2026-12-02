@@ -115,6 +115,21 @@ object ReminderData {
         ReminderSync.schedule(context)
     }
 
+    /** Wipes this account's records from Supabase, then from this phone. Nothing local is lost if the server call fails. */
+    suspend fun deleteAll(context: Context, ownerId: String, cloud: ReminderCloud) {
+        cloud.deleteAll(ownerId)
+        val db = ReminderDatabase.get(context)
+        val ids = db.dao().all(ownerId).map { it.id }
+        db.withTransaction {
+            db.dao().deleteOccurrences(ownerId)
+            db.dao().deleteReminders(ownerId)
+            db.dao().deleteMedia(ownerId)
+            db.dao().deleteSettings(ownerId)
+        }
+        ids.forEach { ReminderAlarms.cancel(context, it); ReminderAlarms.dismiss(context, it) }
+        MediaSuggestionAlarms.cancel(context)
+    }
+
     suspend fun delete(context: Context, ownerId: String, id: String) {
         val db = ReminderDatabase.get(context)
         val deleted = db.withTransaction {

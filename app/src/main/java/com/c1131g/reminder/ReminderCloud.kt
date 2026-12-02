@@ -15,6 +15,7 @@ interface ReminderCloud {
     suspend fun saveMediaBatch(items: List<RemoteMedia>) { items.forEach { saveMedia(it) } }
     suspend fun settings(ownerId: String): RemoteSuggestionSettings?
     suspend fun saveSettings(item: RemoteSuggestionSettings)
+    suspend fun deleteAll(ownerId: String)
 }
 
 class SupabaseReminderCloud(private val client: SupabaseClient) : ReminderCloud {
@@ -45,4 +46,10 @@ class SupabaseReminderCloud(private val client: SupabaseClient) : ReminderCloud 
     override suspend fun settings(ownerId: String) = client.from("suggestion_settings")
         .select { filter { eq("owner_id", ownerId) } }.decodeList<RemoteSuggestionSettings>().firstOrNull()
     override suspend fun saveSettings(item: RemoteSuggestionSettings) { client.from("suggestion_settings").upsert(item) }
+    override suspend fun deleteAll(ownerId: String) {
+        // Occurrences first so a failure halfway never leaves history pointing at a missing reminder.
+        listOf("reminder_occurrences", "reminders", "media_items", "suggestion_settings").forEach { table ->
+            client.from(table).delete { filter { eq("owner_id", ownerId) } }
+        }
+    }
 }

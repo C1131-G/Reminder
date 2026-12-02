@@ -154,6 +154,18 @@ interface ReminderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSettings(item: SuggestionSettingsEntity)
 
+    @Query("DELETE FROM reminders WHERE ownerId = :ownerId")
+    suspend fun deleteReminders(ownerId: String)
+
+    @Query("DELETE FROM reminder_occurrences WHERE ownerId = :ownerId")
+    suspend fun deleteOccurrences(ownerId: String)
+
+    @Query("DELETE FROM media_items WHERE ownerId = :ownerId")
+    suspend fun deleteMedia(ownerId: String)
+
+    @Query("DELETE FROM suggestion_settings WHERE ownerId = :ownerId")
+    suspend fun deleteSettings(ownerId: String)
+
     @Query("UPDATE suggestion_settings SET pending = 0, lastSyncedAt = :stamp WHERE ownerId = :ownerId AND updatedAt = :stamp")
     suspend fun markSettingsSynced(ownerId: String, stamp: String)
 }

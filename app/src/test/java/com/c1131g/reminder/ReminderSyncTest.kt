@@ -178,6 +178,12 @@ class ReminderSyncTest {
             mediaBatchSizes.add(items.size)
             items.forEach { saveMedia(it) }
         }
+        override suspend fun deleteAll(ownerId: String) {
+            reminders.values.removeAll { it.ownerId == ownerId }
+            occurrences.values.removeAll { it.ownerId == ownerId }
+            media.values.removeAll { it.ownerId == ownerId }
+            settings.remove(ownerId)
+        }
         override suspend fun settings(ownerId: String) = settings[ownerId]
         override suspend fun saveSettings(item: RemoteSuggestionSettings) {
             if (failWrites) throw IOException("Offline")
