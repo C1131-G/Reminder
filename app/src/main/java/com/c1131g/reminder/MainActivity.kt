@@ -1,6 +1,8 @@
 package com.c1131g.reminder
 
 import android.Manifest
+import android.app.Activity
+import android.app.KeyguardManager
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -42,14 +44,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         requestExactAlarmAccessIfNeeded()
     }
@@ -62,11 +68,22 @@ class MainActivity : ComponentActivity() {
     private var message by mutableStateOf<String?>(null)
     private var watchOpenRequests by mutableIntStateOf(0)
     private var pendingFriendCompletion by mutableStateOf<Pair<String, String>?>(null)
+    private var locked by mutableStateOf(false)
+    private var unlockRetryAvailable by mutableStateOf(false)
+    private var lockMessage by mutableStateOf<String?>(null)
+    private var autoUnlockRequested = false
+    private var signingIn = false
+    private val lockPrefs by lazy { getSharedPreferences("crem-lock", MODE_PRIVATE) }
+    private val credentialResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) unlockSucceeded() else unlockRetryAvailable = true
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent.getBooleanExtra(MediaSuggestionAlarms.extraOpenWatch, false)) watchOpenRequests++
         readFriendCompletion(intent)
+        // A saved session opens locked, like Crou: data stays hidden until the fingerprint or screen lock passes.
+        locked = getSharedPreferences("reminder-session", MODE_PRIVATE).getString("owner-id", null) != null
         observeSession()
         setContent {
             CremTheme {
@@ -75,6 +92,10 @@ class MainActivity : ComponentActivity() {
                         supabase == null -> SetupNeededScreen()
                         loading -> LoadingScreen()
                         signedInUserId == null -> LoginScreen(busy, message, ::signIn)
+                        locked -> CenteredMessage(
+                            "Welcome back", lockMessage ?: "Unlock to continue with your reminders.",
+                            action = if (unlockRetryAvailable) "Try again" else null, onAction = ::unlock,
+                        )
                         else -> ReminderHome(signedInUserId.orEmpty(), signedInEmail, busy, message, watchOpenRequests,
                             pendingFriendCompletion?.takeIf { it.second == signedInUserId }?.first,
                             { pendingFriendCompletion = null }, ::signOut, ::ensureReminderPermissions)
@@ -106,8 +127,12 @@ class MainActivity : ComponentActivity() {
             client.auth.sessionStatus.collect { status ->
                 when (status) {
                     is SessionStatus.Authenticated -> {
+                        val restoring = signedInUserId == null
                         signedInUserId = status.session.user?.id ?: client.auth.currentUserOrNull()?.id
                         signedInEmail = status.session.user?.email ?: client.auth.currentUserOrNull()?.email
+                        if (restoring) locked = !signingIn && lockPrefs.getBoolean("has-session", false)
+                        signingIn = false
+                        lockPrefs.edit().putBoolean("has-session", true).apply()
                         signedInUserId?.let { owner ->
                             getSharedPreferences("reminder-session", MODE_PRIVATE).edit().putString("owner-id", owner).apply()
                             ReminderData.showOwner(this@MainActivity, owner)
@@ -117,12 +142,17 @@ class MainActivity : ComponentActivity() {
                         loading = false
                         busy = false
                         message = null
+                        maybeAutoUnlock()
                     }
                     is SessionStatus.NotAuthenticated -> {
                         getSharedPreferences("reminder-session", MODE_PRIVATE).edit().remove("owner-id").apply()
                         ReminderData.showOwner(this@MainActivity, null)
                         MediaData.showOwner(this@MainActivity, null)
                         ReminderSync.stop(this@MainActivity)
+                        locked = false
+                        autoUnlockRequested = false
+                        unlockRetryAvailable = false
+                        lockPrefs.edit().remove("has-session").apply()
                         signedInUserId = null
                         signedInEmail = null
                         loading = false
@@ -156,6 +186,7 @@ class MainActivity : ComponentActivity() {
         val client = supabase ?: return
         busy = true
         message = null
+        signingIn = true
         lifecycleScope.launch {
             try {
                 client.auth.signInWith(Email) {
@@ -164,6 +195,7 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (_: Exception) {
                 busy = false
+                signingIn = false
                 message = "Sign in failed. Check your email, password, and connection."
             }
         }
@@ -199,9 +231,69 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val backgroundAt = lockPrefs.getLong("background-at", 0L)
+        if (signedInUserId != null && !locked && backgroundAt > 0 && System.currentTimeMillis() - backgroundAt >= 5 * 60_000) {
+            locked = true
+            autoUnlockRequested = false
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         signedInUserId?.let { ReminderSync.schedule(this) }
+        maybeAutoUnlock()
+    }
+
+    override fun onStop() {
+        lockPrefs.edit().putLong("background-at", System.currentTimeMillis()).apply()
+        super.onStop()
+    }
+
+    private fun maybeAutoUnlock() {
+        if (loading || signedInUserId == null || !locked || autoUnlockRequested ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        autoUnlockRequested = true
+        unlockRetryAvailable = false
+        unlock()
+    }
+
+    private fun unlock() {
+        unlockRetryAvailable = false
+        val allowed = if (Build.VERSION.SDK_INT >= 30) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else BiometricManager.Authenticators.BIOMETRIC_WEAK
+        if (BiometricManager.from(this).canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS) {
+            useDeviceCredential()
+            return
+        }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = unlockSucceeded()
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON) useDeviceCredential() else unlockRetryAvailable = true
+            }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Crem").setAllowedAuthenticators(allowed)
+        if (Build.VERSION.SDK_INT < 30) info.setNegativeButtonText("Use screen lock")
+        prompt.authenticate(info.build())
+    }
+
+    private fun useDeviceCredential() {
+        val intent = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager)
+            .createConfirmDeviceCredentialIntent("Unlock Crem", "Confirm your phone screen lock")
+        if (intent == null) {
+            lockMessage = "Set a screen lock on your phone to unlock Crem."
+            unlockRetryAvailable = true
+        } else credentialResult.launch(intent)
+    }
+
+    private fun unlockSucceeded() {
+        locked = false
+        autoUnlockRequested = false
+        unlockRetryAvailable = false
+        lockMessage = null
+        lockPrefs.edit().putLong("background-at", 0L).apply()
     }
 }
 @Composable
@@ -247,14 +339,23 @@ private fun LoadingScreen() = CenteredMessage("Opening Crem", "Loading your save
 private fun SetupNeededScreen() = CenteredMessage("Crem needs Supabase", "Set the project URL and publishable key in the build environment, then rebuild.")
 
 @Composable
-private fun CenteredMessage(title: String, detail: String) {
+private fun CenteredMessage(title: String, detail: String, action: String? = null, onAction: () -> Unit = {}) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
+        modifier = Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, style = CremType.title3, color = Crem.colors.label, textAlign = TextAlign.Center)
+        Box(Modifier.size(72.dp).clip(RoundedCornerShape(16.dp))) {
+            Image(painterResource(R.drawable.ic_crem_background), contentDescription = null, modifier = Modifier.fillMaxSize())
+            Image(painterResource(R.drawable.ic_crem_mark), contentDescription = null, modifier = Modifier.fillMaxSize().padding(9.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(title, style = CremType.title2, color = Crem.colors.label, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(detail, style = CremType.body, color = Crem.colors.secondaryLabel, textAlign = TextAlign.Center)
+        if (action != null) {
+            Spacer(Modifier.height(28.dp))
+            PrimaryButton(action, Modifier.widthIn(min = 200.dp), onClick = onAction)
+        }
     }
 }
