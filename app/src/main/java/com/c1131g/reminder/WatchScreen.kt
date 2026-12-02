@@ -4,6 +4,11 @@ import android.app.TimePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -98,32 +103,28 @@ internal fun WatchScreen(
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarInset)) {
         item {
             Column {
-                SectionHeader(pickLabel)
-                InsetGroup {
-                    val pick = todaySuggestion?.item
-                    if (pick != null) {
-                        CellRow(onClick = { reviewing = pick }) {
-                            Text(pick.title, style = CremType.headline, color = colors.label)
-                            Text(typeLabel(pick.mediaType), style = CremType.subhead, color = colors.secondaryLabel)
+                PickCard(
+                    label = pickLabel,
+                    pick = todaySuggestion?.item,
+                    onWatched = { todaySuggestion?.item?.let { reviewing = it } },
+                    onSuggest = {
+                        scope.launch {
+                            val chosen = MediaData.suggestToday(context, ownerId)
+                            if (chosen == null) show("Add an unwatched ${suggestionType(LocalDate.now()).lowercase()} first.", isError = true)
+                            else show("Picked ${chosen.title}.")
                         }
-                    } else {
-                        ActionCell("Suggest now") {
-                            scope.launch {
-                                val chosen = MediaData.suggestToday(context, ownerId)
-                                if (chosen == null) show("Add an unwatched ${suggestionType(LocalDate.now()).lowercase()} first.", isError = true)
-                                else show("Picked ${chosen.title}.")
-                            }
-                            onEnsurePermissions()
-                        }
-                    }
-                }
+                        onEnsurePermissions()
+                    },
+                )
                 SectionFooter("A new pick arrives each day at the time you set in Settings.")
             }
         }
         item {
             Column {
-                SectionHeader("Library")
+                val unwatched = library.count { it.watchedAt == null }
+                SectionHeader("Library", trailing = "$unwatched to watch · ${library.size - unwatched} done")
                 SegmentedControl(listOf("Unwatched", "Watched"), if (showWatched) 1 else 0, { showWatched = it == 1 })
+                Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     typeFilters.forEach { option -> ChoicePill(option, typeFilter == option) { typeFilter = option } }
                 }
@@ -158,7 +159,7 @@ internal fun WatchScreen(
                     },
                 ) {
                     Text(media.title, style = CremType.body, color = colors.label)
-                    Text(typeLabel(media.mediaType) + (media.rating?.let { " · Rated $it/5" } ?: ""),
+                    Text(typeLabel(media.mediaType) + (media.rating?.let { " · ★ $it" } ?: ""),
                         style = CremType.subhead, color = colors.secondaryLabel)
                     val tags = remember(media.tagsJson) { media.tags() }
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = CremType.footnote, color = colors.secondaryLabel)
@@ -212,6 +213,31 @@ internal fun WatchScreen(
                 } catch (error: Exception) { show(error.message ?: "Couldn't save the review. Try again.", isError = true) }
             }
         }) }
+}
+
+/** Today's pick as a hero card: the one thing to watch tonight, with one clear action. */
+@Composable
+private fun PickCard(label: String, pick: MediaEntity?, onWatched: () -> Unit, onSuggest: () -> Unit) {
+    val colors = Crem.colors
+    Column(
+        Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            .background(colors.accent.copy(alpha = 0.12f)).padding(20.dp),
+    ) {
+        Text(label.uppercase(), style = CremType.caption, color = colors.accent)
+        Spacer(Modifier.height(6.dp))
+        if (pick != null) {
+            Text(pick.title, style = CremType.title3, color = colors.label)
+            val tags = pick.tags()
+            Text((listOf(typeLabel(pick.mediaType)) + tags).joinToString(" · "), style = CremType.subhead, color = colors.secondaryLabel)
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton("Mark watched", onClick = onWatched)
+        } else {
+            Text("Nothing picked yet", style = CremType.title3, color = colors.label)
+            Text("Get tonight's suggestion from your unwatched list.", style = CremType.subhead, color = colors.secondaryLabel)
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton("Suggest now", onClick = onSuggest)
+        }
+    }
 }
 
 @Composable
