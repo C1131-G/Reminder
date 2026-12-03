@@ -1,6 +1,16 @@
 package com.c1131g.reminder
 
 import android.Manifest
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.AlarmManager
@@ -296,6 +306,40 @@ class MainActivity : FragmentActivity() {
         lockPrefs.edit().putLong("background-at", 0L).apply()
     }
 }
+/** The launcher tile as an in-app mark: same size ratios and indigo shadow as Crou. */
+@Composable
+private fun AppMark(size: Dp) {
+    val shape = RoundedCornerShape(size * 0.225f)
+    Box(
+        Modifier.size(size).shadow(8.dp, shape, ambientColor = Crem.colors.accent).clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF5E5CE6), Color(0xFF8E44D9)))),
+        contentAlignment = Alignment.Center,
+    ) { Image(painterResource(R.drawable.ic_crem_mark), contentDescription = null, modifier = Modifier.size(size * 0.6f)) }
+}
+
+/** Filled rounded field with a floating label and no underline. */
+@Composable
+private fun LoginField(value: String, onValueChange: (String) -> Unit, label: String, keyboardType: KeyboardType) {
+    val fill = Crem.colors.fill
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = if (keyboardType == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        shape = RoundedCornerShape(14.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = fill,
+            unfocusedContainerColor = fill,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            unfocusedLabelColor = Crem.colors.secondaryLabel,
+        ),
+    )
+}
+
 @Composable
 private fun LoginScreen(busy: Boolean, message: String?, onSignIn: (String, String) -> Unit) {
     val colors = Crem.colors
@@ -307,10 +351,7 @@ private fun LoginScreen(busy: Boolean, message: String?, onSignIn: (String, Stri
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(80.dp).clip(RoundedCornerShape(18.dp))) {
-            Image(painterResource(R.drawable.ic_crem_background), contentDescription = null, modifier = Modifier.fillMaxSize())
-            Image(painterResource(R.drawable.ic_crem_mark), contentDescription = "Crem", modifier = Modifier.fillMaxSize().padding(10.dp))
-        }
+        AppMark(80.dp)
         Spacer(Modifier.height(12.dp))
         Text("Crem", style = CremType.headline, color = colors.accent)
         Spacer(Modifier.height(16.dp))
@@ -318,13 +359,13 @@ private fun LoginScreen(busy: Boolean, message: String?, onSignIn: (String, Stri
         Spacer(Modifier.height(6.dp))
         Text("Sign in to your private space.", style = CremType.body, color = colors.secondaryLabel, textAlign = TextAlign.Center)
         Spacer(Modifier.height(32.dp))
-        InsetGroup {
-            TextFieldCell(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
-            CellDivider()
-            TextFieldCell(password, { password = it }, "Password", keyboardType = KeyboardType.Password,
-                visualTransformation = PasswordVisualTransformation())
+        LoginField(email, { email = it }, "Email", KeyboardType.Email)
+        Spacer(Modifier.height(12.dp))
+        LoginField(password, { password = it }, "Password", KeyboardType.Password)
+        if (message != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(message, style = CremType.subhead, color = colors.red, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
-        if (message != null) SectionFooter(message, colors.red)
         Spacer(Modifier.height(24.dp))
         PrimaryButton(if (busy) "Signing in…" else "Sign in", enabled = !busy && email.isNotBlank() && password.isNotBlank()) {
             onSignIn(email, password)
@@ -345,10 +386,7 @@ private fun CenteredMessage(title: String, detail: String, action: String? = nul
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(16.dp))) {
-            Image(painterResource(R.drawable.ic_crem_background), contentDescription = null, modifier = Modifier.fillMaxSize())
-            Image(painterResource(R.drawable.ic_crem_mark), contentDescription = null, modifier = Modifier.fillMaxSize().padding(9.dp))
-        }
+        AppMark(72.dp)
         Spacer(Modifier.height(24.dp))
         Text(title, style = CremType.title2, color = Crem.colors.label, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
