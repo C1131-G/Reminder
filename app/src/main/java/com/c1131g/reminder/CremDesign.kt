@@ -334,6 +334,17 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean 
     ) { Text(text, style = CremType.headline, color = if (enabled) Color.White else Crem.colors.tertiaryLabel) }
 }
 
+/** The quieter companion to PrimaryButton: accent text on a soft fill. */
+@Composable
+fun SecondaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier.height(48.dp).pressScale(source).clip(CircleShape).background(Crem.colors.cell)
+            .clickable(source, indication = null, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = CremType.headline, color = Crem.colors.accent, maxLines = 1) }
+}
+
 /** A 24 dp ring that fills with a springy check, on a 48 dp target. */
 @Composable
 fun CompletionCircle(checked: Boolean, enabled: Boolean, description: String, onToggle: () -> Unit) {

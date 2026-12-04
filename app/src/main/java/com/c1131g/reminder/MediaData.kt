@@ -200,6 +200,12 @@ object MediaData {
         chosen
     }
 
+    /** Removes today's pick from the screen; the title stays in the unwatched list. */
+    fun clearSuggestion(context: Context, ownerId: String) {
+        preferences(context).edit().remove("date-$ownerId").remove("id-$ownerId").apply()
+        mutableSuggestion.value = null
+    }
+
     fun scheduledTime(settings: SuggestionSettingsEntity?, date: LocalDate): LocalDateTime {
         val raw = if (suggestionType(date) == "MOVIE") settings?.weekdayTime else settings?.weekendTime
         val time = raw?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.of(19, 0)

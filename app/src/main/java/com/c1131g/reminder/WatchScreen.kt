@@ -1,37 +1,35 @@
 package com.c1131g.reminder
 
 import android.app.TimePickerDialog
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.Alignment
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Row
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,11 +41,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,6 +63,25 @@ import org.json.JSONArray
 private fun MediaEntity.tags(): List<String> = JSONArray(tagsJson).let { array -> (0 until array.length()).map(array::getString) }
 
 private fun typeLabel(type: String) = if (type == "SERIES") "Series" else "Movie"
+
+private val presetGenres = listOf(
+    "Action", "Adventure", "Animation", "Anime", "Comedy", "Crime", "Documentary",
+    "Drama", "Family", "Fantasy", "Horror", "Romance", "Sci-Fi", "Thriller",
+)
+
+/** A four-digit tag is a release year; every other tag works as a genre. */
+private fun isYear(tag: String) = tag.length == 4 && tag.all(Char::isDigit)
+
+private fun genresOf(items: List<MediaEntity>): List<String> =
+    items.flatMap { it.tags() }.filterNot(::isYear).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+
+/** The message sent when a title is shared: what it is, then your rating and review if you gave them. */
+internal fun shareText(title: String, type: String, tags: List<String>, rating: Int?, review: String): String = listOfNotNull(
+    title,
+    (listOf(typeLabel(type)) + tags).joinToString(" · "),
+    rating?.let { "My rating: " + "★".repeat(it) + "☆".repeat(5 - it) },
+    review.ifBlank { null },
+).joinToString("\n")
 
 @Composable
 internal fun WatchScreen(
@@ -73,6 +98,10 @@ internal fun WatchScreen(
     val library by MediaData.items.collectAsState()
     val todaySuggestion by MediaData.suggestion.collectAsState()
     var query by remember { mutableStateOf("") }
+    var typeIndex by remember { mutableIntStateOf(0) }
+    var showWatched by remember { mutableStateOf(false) }
+    var genre by remember { mutableStateOf<String?>(null) }
+    var viewingId by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<MediaEntity?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf<MediaEntity?>(null) }
@@ -112,60 +141,52 @@ internal fun WatchScreen(
     LaunchedEffect(importRequests) {
         if (importRequests > seenImportRequests) importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
     }
+    val ofType = library.filter { typeIndex == 0 || it.mediaType == if (typeIndex == 1) "MOVIE" else "SERIES" }
+    val genres = remember(ofType) { genresOf(ofType) }
+    // A genre that the chosen type doesn't have stops filtering instead of hiding everything.
+    val activeGenre = genre?.takeIf { it in genres }
     val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-    // Every word must appear in the title, the type or a tag, so "horror 1983" or "series" narrows the list.
-    val matches = remember(library, query) {
-        library.filter { media ->
-            val text = "${media.title} ${typeLabel(media.mediaType)} ${media.tags().joinToString(" ")}".lowercase()
-            words.all { it in text }
-        }
+    // Every word must appear in the title, the type or a tag, so "horror 1983" narrows the list.
+    val matches = ofType.filter { media ->
+        val tags = media.tags()
+        val text = "${media.title} ${typeLabel(media.mediaType)} ${tags.joinToString(" ")}".lowercase()
+        words.all { it in text } && (activeGenre == null || tags.any { it.equals(activeGenre, ignoreCase = true) })
     }
-    val toWatch = matches.filter { it.watchedAt == null }
-    val watched = matches.filter { it.watchedAt != null }.sortedByDescending { it.watchedAt }
+    val (watched, toWatch) = matches.partition { it.watchedAt != null }
+    val shown = if (showWatched) watched.sortedByDescending { it.watchedAt } else toWatch
+    val otherCount = if (showWatched) toWatch.size else watched.size
     val pickLabel = if (suggestionType(LocalDate.now()) == "MOVIE") "Today's movie" else "Today's series"
 
-    fun LazyListScope.titles(header: String, rows: List<MediaEntity>) {
-        if (rows.isEmpty()) return
-        item(key = "header-$header") { SectionHeader(header, trailing = "${rows.size}") }
-        itemsIndexed(rows, key = { _, media -> media.id }) { index, media ->
-            Column(Modifier.insetGroupItem(index, rows.size)) {
-                if (index > 0) CellDivider(startInset = 52.dp)
-                CellRow(
-                    onClick = { editing = media; editorOpen = true },
-                    leading = {
-                        CompletionCircle(
-                            checked = media.watchedAt != null, enabled = true,
-                            description = if (media.watchedAt == null) "Mark ${media.title} watched" else "Edit review of ${media.title}",
-                            onToggle = { reviewing = media },
-                        )
-                    },
-                ) {
-                    Text(media.title, style = CremType.body, color = colors.label)
-                    val tags = remember(media.tagsJson) { media.tags() }
-                    Text(
-                        (listOf(typeLabel(media.mediaType)) + tags + listOfNotNull(media.rating?.let { "★ $it" })).joinToString(" · "),
-                        style = CremType.subhead, color = colors.secondaryLabel,
-                    )
-                    if (media.reviewNote.isNotBlank()) Text(media.reviewNote, style = CremType.footnote, color = colors.secondaryLabel)
-                }
-            }
-        }
-    }
-
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarInset)) {
-        item(key = "search") {
+        item(key = "filters") {
             Column {
                 Spacer(Modifier.height(8.dp))
                 SearchBar(query) { query = it }
+                Spacer(Modifier.height(12.dp))
+                SegmentedControl(listOf("All", "Movies", "Series"), typeIndex, { typeIndex = it })
+                Spacer(Modifier.height(8.dp))
+                SegmentedControl(
+                    listOf("To watch · ${toWatch.size}", "Watched · ${watched.size}"),
+                    if (showWatched) 1 else 0, { showWatched = it == 1 },
+                )
+                if (genres.isNotEmpty()) Row(
+                    Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ChoicePill("All genres", activeGenre == null) { genre = null }
+                    genres.forEach { name -> ChoicePill(name, activeGenre == name) { genre = name } }
+                }
                 message?.let { SectionFooter(it, if (messageIsError) colors.red else colors.secondaryLabel) }
             }
         }
-        // While searching, the results come first.
-        if (words.isEmpty() && library.isNotEmpty()) item(key = "pick") {
+        // The pick belongs to the unwatched list; while searching or filtering by genre, results come first.
+        if (!showWatched && words.isEmpty() && activeGenre == null && library.isNotEmpty()) item(key = "pick") {
             PickCard(
                 label = pickLabel,
                 pick = todaySuggestion?.item,
                 onWatched = { todaySuggestion?.item?.let { reviewing = it } },
+                onOpen = { viewingId = todaySuggestion?.item?.id },
+                onClear = { MediaData.clearSuggestion(context, ownerId); message = null },
                 onSuggest = { another ->
                     scope.launch {
                         val chosen = MediaData.suggestToday(context, ownerId, another = another)
@@ -186,17 +207,62 @@ internal fun WatchScreen(
                 InsetGroup { ActionCell("Add title") { editing = null; editorOpen = true } }
                 SectionFooter("Add titles one by one, or use the import button at the top for a CSV with type and title columns.")
             }
-        } else if (matches.isEmpty()) item(key = "none") {
+        } else if (shown.isEmpty()) item(key = "none") {
             Column {
                 Spacer(Modifier.height(16.dp))
-                InsetGroup { CellRow { Text("No titles match \"${query.trim()}\".", style = CremType.subhead, color = colors.secondaryLabel) } }
+                InsetGroup {
+                    CellRow { Text(if (showWatched) "Nothing watched here yet." else "Nothing to watch here.", style = CremType.subhead, color = colors.secondaryLabel) }
+                    if (otherCount > 0) {
+                        CellDivider()
+                        ActionCell("See $otherCount in ${if (showWatched) "To watch" else "Watched"}") { showWatched = !showWatched }
+                    }
+                }
+            }
+        } else {
+            item(key = "gap") { Spacer(Modifier.height(16.dp)) }
+            itemsIndexed(shown, key = { _, media -> media.id }) { index, media ->
+                Column(Modifier.insetGroupItem(index, shown.size)) {
+                    if (index > 0) CellDivider(startInset = 52.dp)
+                    CellRow(
+                        onClick = { viewingId = media.id },
+                        leading = {
+                            CompletionCircle(
+                                checked = media.watchedAt != null, enabled = true,
+                                description = if (media.watchedAt == null) "Mark ${media.title} watched" else "Edit review of ${media.title}",
+                                onToggle = { reviewing = media },
+                            )
+                        },
+                    ) {
+                        Text(media.title, style = CremType.body, color = colors.label)
+                        val tags = remember(media.tagsJson) { media.tags() }
+                        Text(
+                            (listOf(typeLabel(media.mediaType)) + tags + listOfNotNull(media.rating?.let { "★ $it" })).joinToString(" · "),
+                            style = CremType.subhead, color = colors.secondaryLabel,
+                        )
+                        if (media.reviewNote.isNotBlank()) {
+                            Text(media.reviewNote, style = CremType.footnote, color = colors.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
-        titles("To watch", toWatch)
-        titles("Watched", watched)
     }
 
-    if (editorOpen) MediaEditor(editing,
+    library.firstOrNull { it.id == viewingId }?.let { media ->
+        TitleSheet(
+            media,
+            onDismiss = { viewingId = null },
+            onReview = { viewingId = null; reviewing = media },
+            onEdit = { viewingId = null; editing = media; editorOpen = true },
+            onShare = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, shareText(media.title, media.mediaType, media.tags(), media.rating, media.reviewNote))
+                context.startActivity(Intent.createChooser(send, "Share ${media.title}"))
+            },
+        )
+    }
+
+    if (editorOpen) MediaEditor(editing, genresOf(library),
         onDismiss = { editorOpen = false },
         onSave = { type, title, tags ->
             val previous = editing
@@ -236,7 +302,10 @@ internal fun WatchScreen(
 
 /** Today's pick as a hero card: the one thing to watch tonight, with one clear action. */
 @Composable
-private fun PickCard(label: String, pick: MediaEntity?, onWatched: () -> Unit, onSuggest: (another: Boolean) -> Unit) {
+private fun PickCard(
+    label: String, pick: MediaEntity?, onWatched: () -> Unit, onOpen: () -> Unit,
+    onClear: () -> Unit, onSuggest: (another: Boolean) -> Unit,
+) {
     val colors = Crem.colors
     Column(
         Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
@@ -245,17 +314,56 @@ private fun PickCard(label: String, pick: MediaEntity?, onWatched: () -> Unit, o
         Text(label.uppercase(), style = CremType.caption, color = colors.accent)
         Spacer(Modifier.height(6.dp))
         if (pick != null) {
-            Text(pick.title, style = CremType.title3, color = colors.label)
-            val tags = pick.tags()
-            Text((listOf(typeLabel(pick.mediaType)) + tags).joinToString(" · "), style = CremType.subhead, color = colors.secondaryLabel)
+            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open details", onClick = onOpen)) {
+                Text(pick.title, style = CremType.title3, color = colors.label)
+                Text((listOf(typeLabel(pick.mediaType)) + pick.tags()).joinToString(" · "), style = CremType.subhead, color = colors.secondaryLabel)
+            }
             Spacer(Modifier.height(16.dp))
             PrimaryButton("Mark watched", onClick = onWatched)
-            ActionCell("Pick another") { onSuggest(true) }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton("Pick another", Modifier.weight(1f)) { onSuggest(true) }
+                SecondaryButton("Clear", Modifier.weight(1f), onClick = onClear)
+            }
         } else {
             Text("Nothing picked yet", style = CremType.title3, color = colors.label)
             Text("Get tonight's suggestion from your unwatched list.", style = CremType.subhead, color = colors.secondaryLabel)
             Spacer(Modifier.height(16.dp))
             PrimaryButton("Suggest now") { onSuggest(false) }
+        }
+    }
+}
+
+/** Everything about one title: your rating and review to read, plus share and edit. */
+@Composable
+private fun TitleSheet(media: MediaEntity, onDismiss: () -> Unit, onReview: () -> Unit, onEdit: () -> Unit, onShare: () -> Unit) {
+    val colors = Crem.colors
+    EditSheet(
+        title = media.title,
+        confirmText = if (media.watchedAt == null) "Mark watched" else "Edit review",
+        confirmEnabled = true,
+        onDismiss = onDismiss,
+        onConfirm = onReview,
+    ) {
+        Text((listOf(typeLabel(media.mediaType)) + media.tags()).joinToString(" · "), style = CremType.subhead, color = colors.secondaryLabel)
+        media.watchedAt?.let { stamp ->
+            val day = Instant.parse(stamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM yyyy"))
+            SectionHeader("Your review", trailing = "Watched $day")
+            InsetGroup {
+                CellRow {
+                    media.rating?.let { Text("★".repeat(it) + "☆".repeat(5 - it), style = CremType.title3, color = colors.accent) }
+                    Text(
+                        media.reviewNote.ifBlank { "No note yet." }, style = CremType.body,
+                        color = if (media.reviewNote.isBlank()) colors.secondaryLabel else colors.label,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        InsetGroup {
+            ActionCell("Share", onClick = onShare)
+            CellDivider()
+            ActionCell("Edit title and genres", onClick = onEdit)
         }
     }
 }
@@ -291,18 +399,25 @@ private fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
 
 @Composable
 private fun MediaEditor(
-    existing: MediaEntity?, onDismiss: () -> Unit,
+    existing: MediaEntity?, libraryGenres: List<String>, onDismiss: () -> Unit,
     onSave: (String, String, List<String>) -> Unit, onDelete: (MediaEntity) -> Unit,
 ) {
     var type by remember(existing?.id) { mutableStateOf(existing?.mediaType ?: "MOVIE") }
     var title by remember(existing?.id) { mutableStateOf(existing?.title ?: "") }
-    var tags by remember(existing?.id) { mutableStateOf(existing?.tags()?.joinToString(", ") ?: "") }
+    val choices = (presetGenres + libraryGenres).distinctBy { it.lowercase() }
+    fun choiceFor(tag: String) = choices.firstOrNull { it.equals(tag, ignoreCase = true) }
+    val saved = existing?.tags().orEmpty()
+    var genres by remember(existing?.id) { mutableStateOf(saved.mapNotNull(::choiceFor).toSet()) }
+    var otherTags by remember(existing?.id) { mutableStateOf(saved.filter { choiceFor(it) == null }.joinToString(", ")) }
     EditSheet(
         title = if (existing == null) "Add title" else "Edit title",
         confirmText = "Save",
         confirmEnabled = title.isNotBlank() && title.length <= 240,
         onDismiss = onDismiss,
-        onConfirm = { onSave(type, title.trim(), tags.split(',').map(String::trim).filter(String::isNotEmpty).distinct()) },
+        onConfirm = {
+            val typed = otherTags.split(',').map(String::trim).filter(String::isNotEmpty)
+            onSave(type, title.trim(), (typed + choices.filter { it in genres }).distinctBy { it.lowercase() })
+        },
     ) {
         Spacer(Modifier.height(16.dp))
         SegmentedControl(listOf("Movie", "Series"), if (type == "SERIES") 1 else 0, { type = if (it == 1) "SERIES" else "MOVIE" })
@@ -310,9 +425,13 @@ private fun MediaEditor(
         InsetGroup {
             TextFieldCell(title, { title = it }, "Title")
             CellDivider()
-            TextFieldCell(tags, { tags = it }, "Tags, separated by commas")
+            TextFieldCell(otherTags, { otherTags = it }, "Year or other tags")
         }
         if (title.length > 240) SectionFooter("Keep the title under 240 characters.", Crem.colors.red)
+        SectionHeader("Genres")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            choices.forEach { name -> ChoicePill(name, name in genres) { genres = if (name in genres) genres - name else genres + name } }
+        }
         if (existing != null) {
             Spacer(Modifier.height(24.dp))
             InsetGroup { ActionCell("Delete title", color = Crem.colors.red) { onDelete(existing) } }
