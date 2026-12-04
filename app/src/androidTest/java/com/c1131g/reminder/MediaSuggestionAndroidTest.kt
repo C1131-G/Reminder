@@ -52,8 +52,10 @@ class MediaSuggestionAndroidTest {
                 assertEquals(item.id, context.getSharedPreferences("media-suggestion", Context.MODE_PRIVATE)
                     .getString("id-$owner", null))
                 assertTrue(dao.findMedia(owner, item.id)?.pending == true)
-                val notifications = context.getSystemService(NotificationManager::class.java).activeNotifications
-                assertTrue(notifications.any { it.notification.extras.getString(Notification.EXTRA_TEXT) == item.title })
+                val manager = context.getSystemService(NotificationManager::class.java)
+                withTimeout(5_000) {
+                    while (manager.activeNotifications.none { it.notification.extras.getString(Notification.EXTRA_TEXT) == item.title }) delay(100)
+                }
             } finally {
                 MediaSuggestionAlarms.cancel(context)
                 context.getSharedPreferences("reminder-session", Context.MODE_PRIVATE).edit().remove("owner-id").commit()

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -43,7 +44,7 @@ class WatchScreenAndroidTest {
             compose.onNodeWithContentDescription("Mark Phase Four Film watched").performClick()
             compose.onNodeWithText("4").performClick()
             compose.onNodeWithContentDescription("Review note (optional)").performTextInput("A good watch")
-            compose.onNodeWithText("Save review").performClick()
+            compose.onNodeWithText("Save review").performScrollTo().performClick()
             scrollToRow("Edit review of Phase Four Film")
             compose.onNodeWithText("A good watch").assertIsDisplayed()
         } finally {
