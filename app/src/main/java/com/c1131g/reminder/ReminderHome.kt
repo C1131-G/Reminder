@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Movie
@@ -151,6 +152,7 @@ internal fun ReminderHome(
     var completingFriend by remember { mutableStateOf<ReminderItem?>(null) }
     var friendError by remember { mutableStateOf<String?>(null) }
     var watchAddRequests by remember { mutableIntStateOf(0) }
+    var watchImportRequests by remember { mutableIntStateOf(0) }
     val pendingDone = remember { mutableStateMapOf<String, Job>() }
     LaunchedEffect(pendingFriendCompletionId, items) {
         val friend = items.firstOrNull { it.id == pendingFriendCompletionId && it.kind == ReminderKind.FRIEND }
@@ -199,12 +201,15 @@ internal fun ReminderHome(
             LargeTitle(destinations[selected].title, subtitle = subtitles[selected]) {
                 when (selected) {
                     0, 1 -> TopIconButton(Icons.Rounded.Add, "Add reminder") { editing = null; editorError = null; editorOpen = true }
-                    2 -> TopIconButton(Icons.Rounded.Add, "Add title") { watchAddRequests++ }
+                    2 -> {
+                        TopIconButton(Icons.Outlined.FileDownload, "Import CSV") { watchImportRequests++ }
+                        TopIconButton(Icons.Rounded.Add, "Add title") { watchAddRequests++ }
+                    }
                 }
             }
             if (actionMessage != null) SectionFooter(actionMessage.orEmpty(), colors.red)
             when (selected) {
-                2 -> WatchScreen(ownerId, onEnsurePermissions, Modifier.weight(1f), watchAddRequests, snackbar)
+                2 -> WatchScreen(ownerId, onEnsurePermissions, Modifier.weight(1f), watchAddRequests, watchImportRequests, snackbar)
                 3 -> DashboardScreen(ownerId)
                 4 -> SettingsScreen(
                     email, busy || importing, message, syncState, exportMessage,

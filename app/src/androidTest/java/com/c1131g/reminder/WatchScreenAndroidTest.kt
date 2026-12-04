@@ -38,7 +38,9 @@ class WatchScreenAndroidTest {
             compose.onNodeWithText("4").performClick()
             compose.onNodeWithContentDescription("Review note (optional)").performTextInput("A good watch")
             compose.onNodeWithText("Save review").performClick()
-            compose.onNodeWithText("Watched").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithContentDescription("Edit review of Phase Four Film").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithText("A good watch").assertIsDisplayed()
         } finally {
             runBlocking { MediaData.showOwner(context, null) }

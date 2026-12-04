@@ -1,6 +1,21 @@
 package com.c1131g.reminder
 
 import android.app.TimePickerDialog
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -39,8 +54,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
-private val typeFilters = listOf("All", "Movies", "Series")
-
 private fun MediaEntity.tags(): List<String> = JSONArray(tagsJson).let { array -> (0 until array.length()).map(array::getString) }
 
 private fun typeLabel(type: String) = if (type == "SERIES") "Series" else "Movie"
@@ -51,6 +64,7 @@ internal fun WatchScreen(
     onEnsurePermissions: () -> Unit,
     modifier: Modifier = Modifier,
     addRequests: Int = 0,
+    importRequests: Int = 0,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val context = LocalContext.current
@@ -58,15 +72,16 @@ internal fun WatchScreen(
     val colors = Crem.colors
     val library by MediaData.items.collectAsState()
     val todaySuggestion by MediaData.suggestion.collectAsState()
-    var showWatched by remember { mutableStateOf(false) }
-    var typeFilter by remember { mutableStateOf("All") }
+    var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<MediaEntity?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf<MediaEntity?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
     fun show(text: String, isError: Boolean = false) { message = text; messageIsError = isError }
-    LaunchedEffect(addRequests) { if (addRequests > 0) { editing = null; editorOpen = true } }
+    val seenAddRequests = remember { addRequests }
+    val seenImportRequests = remember { importRequests }
+    LaunchedEffect(addRequests) { if (addRequests > seenAddRequests) { editing = null; editorOpen = true } }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             show("Importing CSV…")
@@ -94,63 +109,26 @@ internal fun WatchScreen(
             }
         }
     }
-    val shown = library
-        .filter { if (showWatched) it.watchedAt != null else it.watchedAt == null }
-        .filter { when (typeFilter) { "Movies" -> it.mediaType == "MOVIE"; "Series" -> it.mediaType == "SERIES"; else -> true } }
-        .let { list -> if (showWatched) list.sortedByDescending { it.watchedAt } else list }
+    LaunchedEffect(importRequests) {
+        if (importRequests > seenImportRequests) importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
+    }
+    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+    // Every word must appear in the title, the type or a tag, so "horror 1983" or "series" narrows the list.
+    val matches = remember(library, query) {
+        library.filter { media ->
+            val text = "${media.title} ${typeLabel(media.mediaType)} ${media.tags().joinToString(" ")}".lowercase()
+            words.all { it in text }
+        }
+    }
+    val toWatch = matches.filter { it.watchedAt == null }
+    val watched = matches.filter { it.watchedAt != null }.sortedByDescending { it.watchedAt }
     val pickLabel = if (suggestionType(LocalDate.now()) == "MOVIE") "Today's movie" else "Today's series"
 
-    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarInset)) {
-        item {
-            Column {
-                PickCard(
-                    label = pickLabel,
-                    pick = todaySuggestion?.item,
-                    onWatched = { todaySuggestion?.item?.let { reviewing = it } },
-                    onSuggest = { another ->
-                        scope.launch {
-                            val chosen = MediaData.suggestToday(context, ownerId, another = another)
-                            val kind = suggestionType(LocalDate.now()).lowercase()
-                            when {
-                                chosen == null && another -> show("No other unwatched $kind to pick. Add one first.", isError = true)
-                                chosen == null -> show("Add an unwatched $kind first.", isError = true)
-                                else -> show("Picked ${chosen.title}.")
-                            }
-                        }
-                        onEnsurePermissions()
-                    },
-                )
-                SectionFooter("A new pick arrives each day at the time you set in Settings.")
-            }
-        }
-        item {
-            Column {
-                val unwatched = library.count { it.watchedAt == null }
-                SectionHeader("Library", trailing = "$unwatched to watch · ${library.size - unwatched} done")
-                SegmentedControl(listOf("Unwatched", "Watched"), if (showWatched) 1 else 0, { showWatched = it == 1 })
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    typeFilters.forEach { option -> ChoicePill(option, typeFilter == option) { typeFilter = option } }
-                }
-                message?.let { SectionFooter(it, if (messageIsError) colors.red else colors.secondaryLabel) }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-        if (shown.isEmpty()) item {
-            Column {
-                InsetGroup {
-                    when {
-                        library.isEmpty() -> ActionCell("Add title") { editing = null; editorOpen = true }
-                        else -> CellRow {
-                            Text(if (showWatched) "Titles you mark watched appear here." else "No unwatched titles match this filter.",
-                                style = CremType.subhead, color = colors.secondaryLabel)
-                        }
-                    }
-                }
-            }
-        }
-        itemsIndexed(shown, key = { _, media -> media.id }) { index, media ->
-            Column(Modifier.insetGroupItem(index, shown.size)) {
+    fun LazyListScope.titles(header: String, rows: List<MediaEntity>) {
+        if (rows.isEmpty()) return
+        item(key = "header-$header") { SectionHeader(header, trailing = "${rows.size}") }
+        itemsIndexed(rows, key = { _, media -> media.id }) { index, media ->
+            Column(Modifier.insetGroupItem(index, rows.size)) {
                 if (index > 0) CellDivider(startInset = 52.dp)
                 CellRow(
                     onClick = { editing = media; editorOpen = true },
@@ -163,22 +141,59 @@ internal fun WatchScreen(
                     },
                 ) {
                     Text(media.title, style = CremType.body, color = colors.label)
-                    Text(typeLabel(media.mediaType) + (media.rating?.let { " · ★ $it" } ?: ""),
-                        style = CremType.subhead, color = colors.secondaryLabel)
                     val tags = remember(media.tagsJson) { media.tags() }
-                    if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = CremType.footnote, color = colors.secondaryLabel)
+                    Text(
+                        (listOf(typeLabel(media.mediaType)) + tags + listOfNotNull(media.rating?.let { "★ $it" })).joinToString(" · "),
+                        style = CremType.subhead, color = colors.secondaryLabel,
+                    )
                     if (media.reviewNote.isNotBlank()) Text(media.reviewNote, style = CremType.footnote, color = colors.secondaryLabel)
                 }
             }
         }
-        item {
+    }
+
+    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarInset)) {
+        item(key = "search") {
             Column {
-                SectionHeader("Import")
-                InsetGroup { ActionCell("Import CSV") { importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) } }
-                SectionFooter("Use a UTF-8 file with type and title columns, and tags if you like. Duplicates are skipped.")
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(8.dp))
+                SearchBar(query) { query = it }
+                message?.let { SectionFooter(it, if (messageIsError) colors.red else colors.secondaryLabel) }
             }
         }
+        // While searching, the results come first.
+        if (words.isEmpty() && library.isNotEmpty()) item(key = "pick") {
+            PickCard(
+                label = pickLabel,
+                pick = todaySuggestion?.item,
+                onWatched = { todaySuggestion?.item?.let { reviewing = it } },
+                onSuggest = { another ->
+                    scope.launch {
+                        val chosen = MediaData.suggestToday(context, ownerId, another = another)
+                        val kind = suggestionType(LocalDate.now()).lowercase()
+                        when {
+                            chosen == null && another -> show("No other unwatched $kind to pick. Add one first.", isError = true)
+                            chosen == null -> show("Add an unwatched $kind first.", isError = true)
+                            else -> show("Picked ${chosen.title}.")
+                        }
+                    }
+                    onEnsurePermissions()
+                },
+            )
+        }
+        if (library.isEmpty()) item(key = "empty") {
+            Column {
+                Spacer(Modifier.height(16.dp))
+                InsetGroup { ActionCell("Add title") { editing = null; editorOpen = true } }
+                SectionFooter("Add titles one by one, or use the import button at the top for a CSV with type and title columns.")
+            }
+        } else if (matches.isEmpty()) item(key = "none") {
+            Column {
+                Spacer(Modifier.height(16.dp))
+                InsetGroup { CellRow { Text("No titles match \"${query.trim()}\".", style = CremType.subhead, color = colors.secondaryLabel) } }
+            }
+        }
+        titles("To watch", toWatch)
+        titles("Watched", watched)
     }
 
     if (editorOpen) MediaEditor(editing,
@@ -241,6 +256,35 @@ private fun PickCard(label: String, pick: MediaEntity?, onWatched: () -> Unit, o
             Text("Get tonight's suggestion from your unwatched list.", style = CremType.subhead, color = colors.secondaryLabel)
             Spacer(Modifier.height(16.dp))
             PrimaryButton("Suggest now") { onSuggest(false) }
+        }
+    }
+}
+
+/** An iOS-style search field: a soft pill with a clear button. */
+@Composable
+private fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
+    val colors = Crem.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(colors.fill).padding(start = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.secondaryLabel, modifier = Modifier.size(20.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = CremType.body.copy(color = colors.label),
+            cursorBrush = SolidColor(colors.accent),
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = "Search titles" },
+            decorationBox = { field ->
+                if (query.isEmpty()) Text("Search titles, tags or years", style = CremType.body, color = colors.secondaryLabel)
+                field()
+            },
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = colors.secondaryLabel)
+            }
         }
     }
 }
