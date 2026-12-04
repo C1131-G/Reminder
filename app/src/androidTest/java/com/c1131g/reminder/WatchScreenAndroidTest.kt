@@ -2,8 +2,10 @@ package com.c1131g.reminder
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +22,13 @@ import org.junit.runner.RunWith
 class WatchScreenAndroidTest {
     @get:Rule val compose = createComposeRule()
 
+    /** The save is asynchronous and the row can sit below the fold, so wait until the list can scroll to it. */
+    private fun scrollToRow(description: String) {
+        compose.waitUntil(5_000) {
+            runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription(description)) }.isSuccess
+        }
+    }
+
     @Test
     fun addMovieAndSaveWatchedReview() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -30,17 +39,12 @@ class WatchScreenAndroidTest {
             compose.onNodeWithText("Add title").performClick()
             compose.onNodeWithContentDescription("Title").performTextInput("Phase Four Film")
             compose.onNodeWithText("Save").performClick()
-            // The save is asynchronous: wait for the saved row, not just the text still in the closing sheet.
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithContentDescription("Mark Phase Four Film watched").fetchSemanticsNodes().isNotEmpty()
-            }
+            scrollToRow("Mark Phase Four Film watched")
             compose.onNodeWithContentDescription("Mark Phase Four Film watched").performClick()
             compose.onNodeWithText("4").performClick()
             compose.onNodeWithContentDescription("Review note (optional)").performTextInput("A good watch")
             compose.onNodeWithText("Save review").performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithContentDescription("Edit review of Phase Four Film").fetchSemanticsNodes().isNotEmpty()
-            }
+            scrollToRow("Edit review of Phase Four Film")
             compose.onNodeWithText("A good watch").assertIsDisplayed()
         } finally {
             runBlocking { MediaData.showOwner(context, null) }
