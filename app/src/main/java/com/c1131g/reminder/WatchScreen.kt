@@ -6,7 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -22,15 +22,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,8 +52,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -63,6 +71,10 @@ import org.json.JSONArray
 private fun MediaEntity.tags(): List<String> = JSONArray(tagsJson).let { array -> (0 until array.length()).map(array::getString) }
 
 private fun typeLabel(type: String) = if (type == "SERIES") "Series" else "Movie"
+
+private val typeNames = listOf("All", "Movies", "Series")
+
+private enum class Picker { TYPE, GENRE }
 
 private val presetGenres = listOf(
     "Action", "Adventure", "Animation", "Anime", "Comedy", "Crime", "Documentary",
@@ -101,6 +113,7 @@ internal fun WatchScreen(
     var typeIndex by remember { mutableIntStateOf(0) }
     var showWatched by remember { mutableStateOf(false) }
     var genre by remember { mutableStateOf<String?>(null) }
+    var picker by remember { mutableStateOf<Picker?>(null) }
     var viewingId by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<MediaEntity?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -157,24 +170,30 @@ internal fun WatchScreen(
     val otherCount = if (showWatched) toWatch.size else watched.size
     val pickLabel = if (suggestionType(LocalDate.now()) == "MOVIE") "Today's movie" else "Today's series"
 
+    when (picker) {
+        Picker.TYPE -> PickerSheet("Type", typeNames.map { it to null }, typeNames[typeIndex], { picker = null }) { typeIndex = typeNames.indexOf(it) }
+        Picker.GENRE -> PickerSheet(
+            "Genre",
+            listOf("All genres" to null) + genres.map { name -> name to ofType.count { m -> m.tags().any { it.equals(name, ignoreCase = true) } } },
+            activeGenre ?: "All genres", { picker = null },
+        ) { genre = it.takeUnless { name -> name == "All genres" } }
+        null -> Unit
+    }
+
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarInset)) {
         item(key = "filters") {
             Column {
                 Spacer(Modifier.height(8.dp))
                 SearchBar(query) { query = it }
                 Spacer(Modifier.height(12.dp))
-                SegmentedControl(listOf("All", "Movies", "Series"), typeIndex, { typeIndex = it })
-                Spacer(Modifier.height(8.dp))
                 SegmentedControl(
                     listOf("To watch · ${toWatch.size}", "Watched · ${watched.size}"),
                     if (showWatched) 1 else 0, { showWatched = it == 1 },
                 )
-                if (genres.isNotEmpty()) Row(
-                    Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ChoicePill("All genres", activeGenre == null) { genre = null }
-                    genres.forEach { name -> ChoicePill(name, activeGenre == name) { genre = name } }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterButton("Type", typeNames[typeIndex], typeIndex != 0, Modifier.weight(1f)) { picker = Picker.TYPE }
+                    FilterButton("Genre", activeGenre ?: "All", activeGenre != null, Modifier.weight(1f)) { picker = Picker.GENRE }
                 }
                 message?.let { SectionFooter(it, if (messageIsError) colors.red else colors.secondaryLabel) }
             }
@@ -364,6 +383,55 @@ private fun TitleSheet(media: MediaEntity, onDismiss: () -> Unit, onReview: () -
             ActionCell("Share", onClick = onShare)
             CellDivider()
             ActionCell("Edit title and genres", onClick = onEdit)
+        }
+    }
+}
+
+/** A dropdown-style filter: its name small above the chosen value, tinted once it narrows the list. */
+@Composable
+private fun FilterButton(label: String, value: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = Crem.colors
+    val source = remember { MutableInteractionSource() }
+    Row(
+        modifier.heightIn(min = 48.dp).pressScale(source).clip(RoundedCornerShape(14.dp))
+            .background(if (active) colors.accent.copy(alpha = 0.12f) else colors.fill)
+            .clickable(source, indication = null, role = Role.DropdownList, onClickLabel = "Choose ${label.lowercase()}", onClick = onClick)
+            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = CremType.caption, color = colors.secondaryLabel)
+            Text(value, style = CremType.subhead.copy(fontWeight = FontWeight.Medium), color = if (active) colors.accent else colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = if (active) colors.accent else colors.secondaryLabel)
+    }
+}
+
+/** A bottom sheet that lists the choices in one inset group; tapping one picks it and closes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickerSheet(title: String, options: List<Pair<String, Int?>>, selected: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val colors = Crem.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.groupedBackground,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            Text(title, style = CremType.title3, color = colors.label)
+            Spacer(Modifier.height(16.dp))
+            InsetGroup {
+                options.forEachIndexed { index, (name, count) ->
+                    if (index > 0) CellDivider()
+                    CellRow(onClick = { onPick(name); onDismiss() }, trailing = {
+                        Row(Modifier.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (count != null) Text("$count", style = CremType.subhead, color = colors.secondaryLabel, modifier = Modifier.padding(end = 8.dp))
+                            if (name == selected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = colors.accent)
+                        }
+                    }) { Text(name, style = CremType.body, color = if (name == selected) colors.accent else colors.label) }
+                }
+            }
         }
     }
 }

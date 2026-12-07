@@ -20,8 +20,8 @@ android {
         applicationId = "com.c1131g.reminder"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.11"
+        versionCode = 13
+        versionName = "1.12"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SUPABASE_URL", "\"${System.getenv("REMINDER_SUPABASE_URL") ?: ""}\"")
         buildConfigField(
