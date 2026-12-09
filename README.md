@@ -2,6 +2,12 @@
 
 An Android reminder app written in Kotlin and Jetpack Compose. The source repository remains `Reminder`.
 
+## Project shape and design principles
+
+Crem is a native Kotlin and Jetpack Compose app. Room stores reminders, completions, and watch history locally; WorkManager handles background sync with owner-protected Supabase tables. Android screens and data code live under `app/src/main/java/com/c1131g/reminder`; SQL used by the shared project is documented alongside the app and in Task's migration history.
+
+Keep the interface focused on the next reminder and its outcome. Use familiar Android controls, compact grouped information, accessible touch targets, and restrained motion. Preserve offline edits, dependable alarm restoration, clear permission and sync states, and user control over personal notes. Avoid adding friction to creating or completing a reminder.
+
 ## Install on your Android phone
 
 Open the latest successful **Reminder Android checks** run under [GitHub Actions](https://github.com/C1131-G/Reminder/actions/workflows/android.yml). Download the `reminder-debug-apk` artifact, unzip it, and install `app-debug.apk` on your phone. Android may ask you to allow installs from the app you used to open the APK. This build is already configured for the same Supabase project as Task; sign in with your Task account.
@@ -12,7 +18,7 @@ Open the latest successful **Reminder Android checks** run under [GitHub Actions
 2. Open this folder in Android Studio.
 3. Let Android Studio create `local.properties` when it detects the SDK, then select an emulator or Android phone and run the `app` configuration.
 
-The project needs JDK 17, which is already installed on this computer.
+The project requires JDK 17.
 
 ## Shared Supabase sign in
 
