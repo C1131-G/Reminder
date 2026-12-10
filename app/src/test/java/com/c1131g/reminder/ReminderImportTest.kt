@@ -104,7 +104,7 @@ class ReminderImportTest {
     }
 
     @Test fun cloudRowShowsProjectRef() {
-        assertEquals("lmgoabswgeugwmjvtpoz", cloudProject("https://lmgoabswgeugwmjvtpoz.supabase.co"))
+        assertEquals("abcdefghijklmnopqrst", cloudProject("https://abcdefghijklmnopqrst.supabase.co"))
         assertEquals("Not set", cloudProject(""))
     }
 

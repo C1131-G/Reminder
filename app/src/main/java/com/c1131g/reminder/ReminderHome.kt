@@ -437,7 +437,7 @@ private fun SettingsScreen(
     )
 }
 
-/** The Supabase project this build talks to, e.g. "lmgoabswgeugwmjvtpoz", so a switch is easy to confirm. */
+/** The Supabase project this build talks to, e.g. "abcdefghijklmnopqrst", so a switch is easy to confirm. */
 internal fun cloudProject(url: String = BuildConfig.SUPABASE_URL): String =
     url.substringAfter("://").substringBefore('/').substringBefore(".supabase.co").ifBlank { "Not set" }
 
