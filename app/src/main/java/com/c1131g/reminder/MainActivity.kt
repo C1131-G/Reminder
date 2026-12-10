@@ -93,7 +93,7 @@ class MainActivity : FragmentActivity() {
         if (intent.getBooleanExtra(MediaSuggestionAlarms.extraOpenWatch, false)) watchOpenRequests++
         readFriendCompletion(intent)
         // A saved session opens locked, like Crou: data stays hidden until the fingerprint or screen lock passes.
-        locked = getSharedPreferences("reminder-session", MODE_PRIVATE).getString("owner-id", null) != null
+        locked = getSharedPreferences("reminder-session", MODE_PRIVATE).getString("owner-id", null) != null && lockDue()
         observeSession()
         setContent {
             CremTheme {
@@ -140,7 +140,8 @@ class MainActivity : FragmentActivity() {
                         val restoring = signedInUserId == null
                         signedInUserId = status.session.user?.id ?: client.auth.currentUserOrNull()?.id
                         signedInEmail = status.session.user?.email ?: client.auth.currentUserOrNull()?.email
-                        if (restoring) locked = !signingIn && lockPrefs.getBoolean("has-session", false)
+                        if (restoring) locked = !signingIn && lockPrefs.getBoolean("has-session", false) && lockDue()
+                        if (signingIn) rememberUnlock()
                         signingIn = false
                         lockPrefs.edit().putBoolean("has-session", true).apply()
                         signedInUserId?.let { owner ->
@@ -243,8 +244,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        val backgroundAt = lockPrefs.getLong("background-at", 0L)
-        if (signedInUserId != null && !locked && backgroundAt > 0 && System.currentTimeMillis() - backgroundAt >= 5 * 60_000) {
+        if (signedInUserId != null && !locked && lockDue()) {
             locked = true
             autoUnlockRequested = false
         }
@@ -254,11 +254,6 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         signedInUserId?.let { ReminderSync.schedule(this) }
         maybeAutoUnlock()
-    }
-
-    override fun onStop() {
-        lockPrefs.edit().putLong("background-at", System.currentTimeMillis()).apply()
-        super.onStop()
     }
 
     private fun maybeAutoUnlock() {
@@ -303,8 +298,12 @@ class MainActivity : FragmentActivity() {
         autoUnlockRequested = false
         unlockRetryAvailable = false
         lockMessage = null
-        lockPrefs.edit().putLong("background-at", 0L).apply()
+        rememberUnlock()
     }
+
+    private fun lockDue() = unlockDue(lockPrefs.getLong("unlocked-at", 0L))
+
+    private fun rememberUnlock() = lockPrefs.edit().putLong("unlocked-at", System.currentTimeMillis()).apply()
 }
 /** The launcher tile as an in-app mark: same size ratios and indigo shadow as Crou. */
 @Composable
